@@ -79,10 +79,23 @@ test fail is **killed**; one that **survives** is a change no test notices.
 
 - Tool: [Mull](https://github.com/mull-project/mull) 0.34.2 for LLVM 14 (the
   clang of Ubuntu 22.04), with all its mutators (`cxx_all`).
-- Command: `make mutation` (all pure-logic modules of `tools/mutation.sh`), or
+- Command: `make mutation` (the eleven host-tested modules of
+  `tools/mutation.sh`, `app/firmware` included), or
   `make mutation MODULES=app/detector`. It runs in WSL, outside `make check`
-  (a few minutes), and writes `build/mutation/summary.txt` and one
+  (about 7 minutes), and writes `build/mutation/summary.txt` and one
   `build/mutation/<module>/report.txt` per module.
+- Timeout per mutant: a mutant can turn a loop into an endless one, so each
+  run is stopped after a delay. The script measures the module's test without
+  any mutant and sets the delay to 20 times that run, 1 s at least
+  (`TIMEOUT_FACTOR`, `TIMEOUT_MIN_MS`): 1 s for the small modules, about 26 s
+  for `app/firmware`, whose test runs about 1.3 s once instrumented. A mutant
+  stopped by the delay counts as killed.
+- Sanitizer: the mutation build uses `-fsanitize=bool,enum` and stops at the
+  first error. A `bool` or an enum read with a value it cannot hold (a field
+  that a mutant left uninitialised) fails the test, instead of reading
+  leftover memory. The firmware tests also fill the firmware state with a
+  garbage byte before each boot, so `firmware_boot()` must set every field
+  it reads.
 - Scope: the module's own unit test (`tests/<layer>/<module>/test_<module>.c`)
   against the module's own source. A mutant killed only by another module's
   test still counts as a survivor here: each module's tests must stand alone.

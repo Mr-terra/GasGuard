@@ -81,3 +81,9 @@ description: Write Unity unit or scenario tests for a GasGuard module, derived f
   shell expands `$VAR` before bash sees it.
 - A high line coverage with many survivors means tests that run code without
   checking its result: look for missing assertions first.
+- A survivor in a timestamp (`now_ms / 1000` into `* 1000`) means no test
+  checks the time of a log entry: assert `uptime_s` at a time that is not 0.
+- A survivor in a wrap-safe difference (`now - start`) means every test starts
+  at 0: add one that starts just before the 32-bit counter wraps.
+- A `bool` mutant set to 42 that survives with the sanitizer is written again
+  before it is read: it is equivalent, not a Mull artefact to ignore blindly.
