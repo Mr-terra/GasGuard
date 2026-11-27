@@ -433,6 +433,53 @@ static void test_diag_read_failed_rejects_null(void)
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, diag_read_failed(NULL));
 }
 
+/* @verifies REQ-SAF-003 */
+static void test_diag_sensor_stuck_near_zero_is_caught_after_ten_minutes(void)
+{
+    /* A sensor frozen at a low raw value (clean air near the ADC floor) is as
+     * stuck as one frozen mid-scale: the window keeps its own minimum and maximum. */
+    uint32_t t;
+
+    for (t = 0u; t < DIAG_STUCK_MS; t += DIAG_TEST_STEP_MS) {
+        TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(20u, t, false));
+    }
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(20u, DIAG_STUCK_MS - 1u, false));
+    TEST_ASSERT_FALSE(is_faulty());
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(20u, DIAG_STUCK_MS, false));
+    TEST_ASSERT_TRUE(is_faulty());
+}
+
+/** @brief Time of the move in the freeze-after-a-move test: half-way through a first window. */
+#define DIAG_TEST_MOVE_MS 301000u
+
+/* @verifies REQ-SAF-003 */
+static void test_diag_value_frozen_after_a_move_is_stuck_ten_minutes_after_the_move(void)
+{
+    /* A move restarts the 10-minute window from the move: a sensor that moves once
+     * and then freezes is stuck 10 minutes after the move, not earlier, not never. */
+    uint32_t t;
+    uint32_t end_ms = DIAG_TEST_MOVE_MS;
+
+    end_ms += DIAG_STUCK_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(500u, 0u, false));
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(500u, DIAG_TEST_MOVE_MS - DIAG_TEST_STEP_MS, false));
+    for (t = DIAG_TEST_MOVE_MS; t < end_ms; t += DIAG_TEST_STEP_MS) {
+        TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(510u, t, false));
+    }
+    TEST_ASSERT_FALSE(is_faulty());
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(510u, end_ms, false));
+    TEST_ASSERT_TRUE(is_faulty());
+}
+
+/* @verifies REQ-SAF-003 */
+static void test_diag_stuck_check_accepts_the_full_adc_scale(void)
+{
+    /* Limits of the input: 1023 is a valid raw value, 1024 is rejected. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, check_stuck(HAL_ADC_RAW_MAX, 0u, false));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, check_stuck(HAL_ADC_RAW_MAX + 1u, DIAG_TEST_STEP_MS, false));
+    TEST_ASSERT_FALSE(is_faulty());
+}
+
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
 {
@@ -471,5 +518,8 @@ int main(void)
     RUN_TEST(test_diag_read_failure_fault_recovers_after_sixty_seconds_of_valid_samples);
     RUN_TEST(test_diag_read_failure_during_recovery_restarts_it);
     RUN_TEST(test_diag_read_failed_rejects_null);
+    RUN_TEST(test_diag_sensor_stuck_near_zero_is_caught_after_ten_minutes);
+    RUN_TEST(test_diag_value_frozen_after_a_move_is_stuck_ten_minutes_after_the_move);
+    RUN_TEST(test_diag_stuck_check_accepts_the_full_adc_scale);
     return UNITY_END();
 }
