@@ -308,7 +308,7 @@ pip install --user lizard
 
 ```bash
 cd /mnt/c/path/to/GasGuard   # the repository, seen from WSL
-make check                   # runs every gate listed below
+make check                   # runs every gate listed below, and builds the three board images
 ```
 
 Individual targets:
@@ -376,8 +376,8 @@ board in this order:
 1. Plug the **USB cable** first. Windows finds the serial port (COMx). The
    board starts on USB alone, sees its supply too low (`BANDGAP` about 268 in
    the log) and enters **FAULT**. With the firmware since 2026-11-27 this is
-   expected at 2 s, confirmed 1 s later; the board check is still open (test
-   report). That is the expected, safe reaction
+   expected at 2 s, confirmed 1 s later; this case is still to check on the
+   board (test report), the power-ons by the jack passed. That is the expected, safe reaction
    (REQ-SAF-004): with 4.2 V the gas readings would be wrong.
 2. Plug the **9 V jack**. The 5 V rail rises to about 5.1 V; the FAULT stays
    latched.
