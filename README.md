@@ -55,7 +55,7 @@ process is the point:
 | Area | Feature |
 |---|---|
 | Foundations | Fixed-width status codes and 0.1 %LEL concentration type |
-| Foundations | Build, unit test, static analysis and memory budget gates |
+| Foundations | Build, unit test, static analysis and memory budget gates; mutation testing (Mull) of each module changed |
 | Foundations | Hardware interfaces (ADC, timer, GPIO, EEPROM, UART, I2C, watchdog, reset cause), each with a PC fake and unit tests |
 | Sensing | Median of the last 3 raw samples, then moving average over the last 8 medians, per channel (`services/filter`): a single wild sample is removed |
 | Sensing | Linear calibration to %LEL in Q8 fixed point, zero offset per channel (lowest clean-air values over 2.5 days on the bench: MQ-5 111, MQ-2 35); temperature on A3 read and checked every sample (valid between 0 and 50 degC, 1 MΩ pull-down so an unplugged sensor is invalid), compensation coefficient 0, as measured on the bench (REQ-FUN-004, see limitations) |
@@ -71,7 +71,7 @@ process is the point:
 | Interface | 16×2 LCD driver: two lines of text and backlight colour (`drivers/lcd_rgb`), verified on the board |
 | Interface | Buzzer and button drivers (`drivers/buzzer`, `drivers/button` with 30 ms debounce) |
 | Interface | Buzzer patterns (1 Hz, 4 Hz, 1 beep / 5 s), short-press silence, long-press reset and functional test, debounce (REQ-HMI-003..007) |
-| Interface | LCD: state text (MAINT, TEST), backlight colour per state, amber blink in FAULT, concentration on line 2, rows filled with spaces (REQ-HMI-001, REQ-HMI-002) |
+| Interface | LCD: state text (MAINT, TEST, `WARMUP +1 MIN` during the warm-up extension), backlight colour per state, amber blink in FAULT, concentration on line 2, rows filled with spaces (REQ-HMI-001, REQ-HMI-002) |
 | Interface | Maintenance mode from NORMAL by a 3 s touch (refused while the gas is at or above 8.0 %LEL, the ALARM_1 clear level), relay held, alarms not output, automatic exit after 10 minutes (REQ-HMI-008..010, FMEA F36) |
 | Interface | Gas test record: at the end of MAINTENANCE, the highest reading of each sensor is logged as `PEAK <channel> <peak in 0.1 %LEL>` (REQ-LOG-001) |
 | Interface | UART command line: `log` dumps the event log, one line per poll for the 64-byte transmit buffer (REQ-LOG-004); `status` prints the state, the concentration and the raw inputs in one line (REQ-LOG-005); `cfg` planned |
@@ -439,6 +439,11 @@ Accepted deviations from the coding standard are listed in
   day branch; the branch must be green before it is merged.
 - **Requirements**: a change starts from a `REQ-…` identifier. Tests are tagged
   `@verifies`, code is tagged `@req`.
+- **Mutation testing**: a change to the code of a module in `app/` or
+  `services/` runs `make mutation MODULES=<module>` before the commit, and every
+  surviving mutant is triaged (a new test, or recorded as equivalent or
+  accepted in [`docs/mutation-report.md`](docs/mutation-report.md)). It runs
+  locally, not in the CI.
 - **Continuous integration**: `make check` runs on every push to `main`. Other
   branches are checked on demand, with the manual trigger or a `ci-*` tag.
 
@@ -455,7 +460,19 @@ Accepted deviations from the coding standard are listed in
    CLI, HMI patterns, maintenance mode, remaining scenario tests, bench test
    with the potentiometer.
 5. **Evidence**: 100 % traceability, MISRA review of the whole tree, hardware
-   test report with logic-analyser captures, final documentation, tag `v1.0`.
+   test report (no logic-analyser captures: none on the bench), final
+   documentation, tag `v1.0`.
+
+**After v1.0 (done)**
+
+- Warm-up extended once by 60 s when a cold sensor still reads between AL1 and
+  AL2 (REQ-ALM-007).
+- Bandgap measured 2 s after the start and confirmed 1 s later (REQ-SAF-004).
+- Simulation potentiometer reading 0 to 100 %LEL between its end stops.
+- Mutation testing with Mull on eleven modules, every survivor triaged.
+
+**Day 6 (planned)**: zero offsets calibrated on the board itself, stored in the
+configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN.md)).
 
 **Version 2 (planned)**
 

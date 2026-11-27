@@ -29,8 +29,6 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 - SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 in
   `tests/scenarios/test_scenarios_day4.c` (SC-16 with the real scheduler). SC-15 (bandgap) is
   unit-tested in `tests/services/diag/test_diag.c`.
-- Flash measured by `make size` is not representative until `main.c` uses the
-  modules (Day 4): the linker removes unused code.
 
 
 | ID | Scenario | Expected |
