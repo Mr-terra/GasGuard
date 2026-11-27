@@ -35,8 +35,14 @@ then update the doc in the same commit.
 3. Implement with `/* @req REQ-… */` tags in the Doxygen header.
 4. Run `make check` (build host + AVR, tests, coverage, cppcheck, clang-tidy, lizard, trace).
 5. Fix every warning/finding — never disable a check to make it pass.
-6. If the change affects a safety mechanism, run the `safety-impact` skill.
-7. Summarise: what changed, which REQs, test results, memory usage (`make size`).
+6. If the change touches the code of a module in `app/` or `services/` (a
+   feature, a fix or a refactor), run `make mutation MODULES=<layer>/<module>`
+   in WSL and triage every survivor: kill it with a test, or record it as
+   equivalent or accepted in `docs/mutation-report.md`. Mutation testing runs
+   locally on the modules changed, never in the CI.
+7. If the change affects a safety mechanism, run the `safety-impact` skill.
+8. Summarise: what changed, which REQs, test results, mutation score of the
+   modules changed, memory usage (`make size`).
 
 ## Checks before every commit and push
 

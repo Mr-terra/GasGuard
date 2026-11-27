@@ -14,10 +14,15 @@ implement. Implement nothing until the author answers, as CLAUDE.md requires.
    - `make check` (read the summary: tests, coverage, lint, flash and RAM
      size, traceability count). Report failures verbatim.
    - The CI status only if it was run (`gh run list --branch main --limit 1`).
+   - The modules of `app/` and `services/` whose code changed during the day
+     (`git diff --stat main..HEAD -- app services`), and for each one the
+     result of `make mutation MODULES=<module>`: score and untriaged survivors.
    - `PLAN.md`: the items of the day and their tick state.
 2. Write the review with exactly these five headings, in this order:
    1. **Done**: what the day delivered, with commit hashes and the REQ IDs.
-   2. **Checks**: the `make check` result, and the CI status if run.
+   2. **Checks**: the `make check` result, the mutation score of each module
+      changed (a module with an untriaged survivor is a gap), and the CI
+      status if run.
    3. **Gaps against `PLAN.md`**: unchecked items, missing tests, missing docs.
    4. **Proposals**: each one concrete, with an effort (S / M / L) and a risk
       (low / medium / high). Number them so the author can answer by number.

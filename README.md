@@ -425,7 +425,7 @@ failure and task overruns.
 | Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.0 KB, 59 % of the budget) |
 | RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 702 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
 | Traceability | `trace.py` | Every requirement has code and a test (enforced on Day 5) |
-| Mutation score | `make mutation` | Reported, not yet a gate: 91 % over 1349 mutants of eleven modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
+| Mutation score | `make mutation` | Run locally on each module whose code changes, before the commit; every survivor is triaged. Not in the CI (the tests that kill the mutants run there). Now 91 % over 1349 mutants of eleven modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
 
 Accepted deviations from the coding standard are listed in
 [`docs/04-coding-standard.md`](docs/04-coding-standard.md#5-deviations-register).
@@ -539,8 +539,8 @@ GasGuard was written with Claude, an AI coding assistant from Anthropic. The
 assistant drafted code, tests and documents. The author decided the
 requirements, the safety design, the acceptance of each change and every action
 on the hardware. Each change must pass `make check` before it is committed;
-code changes also go through a MISRA review and, when they touch a safety
-mechanism, a safety-impact review.
+code changes also go through a MISRA review, mutation testing of the modules
+changed and, when they touch a safety mechanism, a safety-impact review.
 
 The full description (scope, decisions, controls, limits) is in
 [`docs/06-ai-usage.md`](docs/06-ai-usage.md).

@@ -80,6 +80,12 @@ must pass `make check`:
 - lizard (complexity ≤ 10, length ≤ 60),
 - traceability (`make trace`).
 
+A change to the code of a module in `app/` or `services/` also runs mutation
+testing on that module (`make mutation MODULES=<module>`, locally, not in the
+CI), and every surviving mutant is triaged before the commit. Mutation testing
+checks that the tests written with the assistant really check the code, and
+do not only run it.
+
 ### 4.5 Skills and independent review
 
 Before each commit that touches `hal/`, `app/`, `services/` or a safety

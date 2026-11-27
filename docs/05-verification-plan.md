@@ -109,5 +109,13 @@ test fail is **killed**; one that **survives** is a change no test notices.
   3. **Accepted**: the behaviour is real but not worth a test (for example a
      value written and then overwritten). Record it with the reason, as for
      a deviation.
-- Score: killed / total, per module. It is reported, not yet a gate; the
-  baseline and the survivors are in [`mutation-report.md`](mutation-report.md).
+- Score: killed / total, per module. The baseline and the survivors are in
+  [`mutation-report.md`](mutation-report.md).
+- When: locally, on each module whose code changes (a feature, a fix or a
+  refactor), before the commit; `CLAUDE.md` "Workflow for every change" step 6,
+  and the end-of-day review lists the score of each module changed. Not in the
+  CI, by decision of the author: mutation testing measures the tests, and its
+  result changes only when a module or its tests change. Once a test kills a
+  mutant, it stays in `make test`, which the CI runs on every push, so a
+  regression is still caught there. Running Mull on unchanged code in the CI
+  would cost about 7 minutes for the same result.
