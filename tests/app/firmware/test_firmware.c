@@ -73,10 +73,68 @@ static void set_gas_raw(uint16_t raw)
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, raw));
 }
 
+/**
+ * @brief Lowest MQ-5 raw value that reads at least the given level, in 0.1 %LEL.
+ *
+ * With the gain of one (product build) it reads the level exactly. With the gain
+ * of the simulation potentiometer (about 1.05) a level that falls between two raw
+ * steps reads 0.1 %LEL more (never less): 51 levels out of 1000 do, AL2 (25.0)
+ * among them, so the exact-limit tests at AL2 use the MQ-2 only.
+ *
+ * @param level  Gas level, in 0.1 %LEL.
+ * @return The raw MQ-5 value.
+ */
+static uint16_t mq5_raw_for(uint16_t level)
+{
+    uint32_t steps = level;
+
+    steps *= (uint32_t)CALIB_GAIN_ONE;
+    steps += FIRMWARE_GAIN_Q8_MQ5;
+    steps -= 1u;
+    steps /= FIRMWARE_GAIN_Q8_MQ5;
+    steps += FIRMWARE_ZERO_RAW_MQ5;
+    return (uint16_t)steps;
+}
+
+/**
+ * @brief Level read on the MQ-5 for a raw value, as calib_to_lel() computes it.
+ * @param raw  Raw MQ-5 value.
+ * @return The level in 0.1 %LEL: 0 at or below the zero, saturated at INT16_MAX.
+ */
+static gg_conc_t mq5_level_of(uint16_t raw)
+{
+    uint32_t units = 0u;
+
+    if (raw > FIRMWARE_ZERO_RAW_MQ5) {
+        units = raw;
+        units -= FIRMWARE_ZERO_RAW_MQ5;
+        units *= FIRMWARE_GAIN_Q8_MQ5;
+        units /= (uint32_t)CALIB_GAIN_ONE;
+    }
+    if (units > (uint32_t)INT16_MAX) {
+        units = (uint32_t)INT16_MAX;
+    }
+    return (gg_conc_t)units;
+}
+
+/**
+ * @brief Set the MQ-2 to a gas level and the MQ-5 to clean air.
+ *
+ * The MQ-2 has a gain of one in both builds, so the level is read exactly: used
+ * by the tests at a limit that the simulation MQ-5 cannot read exactly (AL2).
+ *
+ * @param level  Gas level, in 0.1 %LEL above the MQ-2 zero offset.
+ */
+static void set_mq2_level_only(uint16_t level)
+{
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, CLEAN_RAW));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, (uint16_t)(level + FIRMWARE_ZERO_RAW_MQ2)));
+}
+
 /** @brief Set both gas channels to the same gas level, in 0.1 %LEL above each zero offset. */
 static void set_gas_level(uint16_t level)
 {
-    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, (uint16_t)(level + FIRMWARE_ZERO_RAW_MQ5)));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, mq5_raw_for(level)));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, (uint16_t)(level + FIRMWARE_ZERO_RAW_MQ2)));
 }
 
@@ -211,32 +269,39 @@ static void test_firmware_mq5_channel_reads_the_mapped_adc_input(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, CLEAN_RAW));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(other, ALARM_2_RAW));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, 130000u));
-    TEST_ASSERT_EQUAL_INT(ALARM_1_RAW, firmware_concentration(&fw));
+    TEST_ASSERT_EQUAL_INT(mq5_level_of(MQ5_ALARM_1_RAW), firmware_concentration(&fw));
 }
 
 /* @verifies REQ-FUN-003 REQ-FUN-005 */
 static void test_firmware_each_channel_subtracts_its_own_zero(void)
 {
     boot_defaults();
-    /* MQ-5 20 raw above its zero reads 2 %LEL; the MQ-2 10 raw above its own zero reads 1 %LEL. */
+    /* MQ-5 20 raw above its zero reads 2 %LEL (2.1 with the simulation gain); the MQ-2
+     * 10 raw above its own zero reads 1 %LEL. The maximum is the MQ-5. */
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, FIRMWARE_ZERO_RAW_MQ5 + 20u));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, MQ2_LOW_RAW));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, 130000u));
-    TEST_ASSERT_EQUAL_INT(20, firmware_concentration(&fw));
+    TEST_ASSERT_EQUAL_INT(mq5_level_of(FIRMWARE_ZERO_RAW_MQ5 + 20u), firmware_concentration(&fw));
     /* Lowest clean-air values seen by the ADC over 2.5 days on the bench (2026-11-15 to 17). */
     TEST_ASSERT_EQUAL_UINT16(35u, FIRMWARE_ZERO_RAW_MQ2);
+    TEST_ASSERT_EQUAL_UINT16(256u, FIRMWARE_GAIN_Q8_MQ2);
 #ifndef GG_SIM_POT
+    /* Product: one raw LSB is 0.1 %LEL on both channels, so 20 raw read 2.0 %LEL exactly. */
     TEST_ASSERT_EQUAL_UINT16(111u, FIRMWARE_ZERO_RAW_MQ5);
+    TEST_ASSERT_EQUAL_UINT16(256u, FIRMWARE_GAIN_Q8_MQ5);
+    TEST_ASSERT_EQUAL_INT(20, firmware_concentration(&fw));
+#else
+    /* Simulation: the potentiometer end stops (36 and 986 raw) read 0 and 100 %LEL; 20 raw read 2.1 %LEL. */
+    TEST_ASSERT_EQUAL_UINT16(36u, FIRMWARE_ZERO_RAW_MQ5);
+    TEST_ASSERT_EQUAL_UINT16(270u, FIRMWARE_GAIN_Q8_MQ5);
+    TEST_ASSERT_EQUAL_INT(21, firmware_concentration(&fw));
 #endif
 }
 
 /* @verifies REQ-FUN-003 */
 static void test_firmware_mq5_below_its_zero_reads_zero(void)
 {
-#ifdef GG_SIM_POT
-    /* The simulation build has no MQ-5 offset: raw 0 would be an open circuit, not a clamp. */
-    TEST_IGNORE_MESSAGE("no MQ-5 offset in the simulation build");
-#endif
+    /* Both builds: the product MQ-5 zero (111) and the potentiometer zero (36, its left end stop). */
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, FIRMWARE_ZERO_RAW_MQ5));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, MQ2_LOW_RAW));
@@ -262,11 +327,12 @@ static void test_firmware_mq5_alone_above_al2_raises_alarm_2(void)
 static void test_firmware_concentration_is_the_last_sample_for_the_display(void)
 {
     boot_defaults();
-    /* Both channels at 15 %LEL after their own zero offset. */
+    /* Both channels 150 raw above their own zero offset: 15 %LEL, a little more on the
+     * MQ-5 of the simulation build (gain above one), which is then the maximum. */
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, MQ5_ALARM_1_RAW));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, MQ2_ALARM_1_RAW));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, 130000u));
-    TEST_ASSERT_EQUAL_INT(150, firmware_concentration(&fw));
+    TEST_ASSERT_EQUAL_INT(mq5_level_of(MQ5_ALARM_1_RAW), firmware_concentration(&fw));
 }
 
 /* @verifies REQ-SAF-007 */
@@ -1015,7 +1081,7 @@ static void test_firmware_maintenance_end_logs_the_peak_of_each_channel(void)
     boot_and_reach_normal();
     maintenance_with_gas(MQ5_ALARM_1_RAW, MQ2_ALARM_2_RAW);
     /* MQ-5: 15 %LEL, MQ-2: 30 %LEL, each after its zero offset. */
-    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, ALARM_1_RAW)));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, (uint16_t)mq5_level_of(MQ5_ALARM_1_RAW))));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ2, ALARM_2_RAW)));
 }
 
@@ -1026,7 +1092,7 @@ static void test_firmware_each_maintenance_starts_a_new_peak(void)
     maintenance_with_gas(MQ5_ALARM_1_RAW, MQ2_ALARM_2_RAW);
     /* Second test, the MQ-2 only: the MQ-5 peak of the first test is not carried over. */
     maintenance_with_gas(CLEAN_RAW, MQ2_ALARM_1_RAW);
-    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, ALARM_1_RAW)));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, (uint16_t)mq5_level_of(MQ5_ALARM_1_RAW))));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ2, ALARM_1_RAW)));
     TEST_ASSERT_EQUAL_UINT8(4u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
 }
@@ -1706,7 +1772,7 @@ static void test_firmware_touch_right_after_maintenance_keeps_its_peaks(void)
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
     fw_ticks(FIRMWARE_CHANNELS + 1u, false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_MAINTENANCE, firmware_state(&fw));
-    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, ALARM_1_RAW)));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, (uint16_t)mq5_level_of(MQ5_ALARM_1_RAW))));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ2, ALARM_2_RAW)));
 }
 
@@ -1907,15 +1973,24 @@ static void test_firmware_warmup_extension_starts_at_al1_not_below(void)
 static void test_firmware_gas_at_al2_at_warmup_end_alarms_without_extension(void)
 {
     /* A strong leak at power-on is never delayed: at AL2 the warm-up ends on time
-     * and ALARM_2 follows after 3 samples. Just below AL2 the warm-up is extended. */
-    warmup_on_gas((uint16_t)CONFIG_AL2_DEFAULT);
+     * and ALARM_2 follows after 3 samples. Just below AL2 the warm-up is extended.
+     * The exact limit is set on the MQ-2 (gain one in both builds, see mq5_raw_for). */
+    boot_defaults();
+    set_mq2_level_only((uint16_t)CONFIG_AL2_DEFAULT);
+    fw_ticks(WARMUP_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)CONFIG_AL2_DEFAULT, firmware_concentration(&fw));
     fw_tick(false, false);
     TEST_ASSERT_FALSE(firmware_warmup_extended(&fw));
     fw_ticks(DETECTOR_ENTER_SAMPLES - 1u, false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_2, firmware_state(&fw));
 
     hal_eeprom_fake_reset();
-    warmup_on_gas((uint16_t)CONFIG_AL2_DEFAULT - 1u);
+    boot_defaults();
+    set_mq2_level_only((uint16_t)CONFIG_AL2_DEFAULT - 1u);
+    fw_ticks(WARMUP_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)CONFIG_AL2_DEFAULT - 1, firmware_concentration(&fw));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
     TEST_ASSERT_TRUE(firmware_warmup_extended(&fw));
@@ -2188,6 +2263,8 @@ static void test_firmware_bandgap_timing_holds_across_the_timer_wrap(void)
 #define SIM_POT_LEFT_RAW 36u
 /** @brief Potentiometer at its right end stop on the bench, with its two 330 ohm resistors. */
 #define SIM_POT_RIGHT_RAW 986u
+/** @brief Lowest reading accepted at the right end stop: 100.0 %LEL. */
+#define SIM_POT_RIGHT_MIN 1000
 /** @brief Highest reading accepted at the right end stop: 100 %LEL plus one raw step (about 0.1 %LEL). */
 #define SIM_POT_RIGHT_MAX 1012
 
@@ -2209,8 +2286,8 @@ static void test_firmware_sim_potentiometer_end_stops_read_0_and_100_percent(voi
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, SIM_POT_RIGHT_RAW));
     fw_ticks(20u, false, false);
     conc = firmware_concentration(&fw);
-    TEST_ASSERT_TRUE(conc >= 1000);
-    TEST_ASSERT_TRUE(conc <= SIM_POT_RIGHT_MAX);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT16(SIM_POT_RIGHT_MIN, conc);
+    TEST_ASSERT_LESS_OR_EQUAL_INT16(SIM_POT_RIGHT_MAX, conc);
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CHANNEL_FAULT, ANY_ARG));
 #endif
 }

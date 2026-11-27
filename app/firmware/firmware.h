@@ -68,16 +68,30 @@
  * power (2026-11-15 to 17, 683 readings, both preheats over; both seen the night
  * of 2026-11-15, in NORMAL, no restart seen). Taking the lowest
  * value means clean air reads a little above 0 rather than a leak reading low
- * (FMEA F45). The potentiometer of the simulation build has no offset.
- *
- * @req REQ-FUN-003
+ * (FMEA F45). In the simulation build the MQ-5 channel reads the potentiometer:
+ * its zero and gain map the bench end stops to 0 and 100 %LEL (see below).
  */
+/* Simulation build only: the potentiometer on A2 has a 330 ohm resistor in series
+ * on each supply wire (docs/07-hardware.md), so its end stops read 36 and 986 on
+ * the bench (2026-11-27). Zero 36 and gain 270/256 map them to 0.0 and 100.1 %LEL:
+ * the left end is clean air, the right end a full alarm, and both stay inside the
+ * valid range (5 < raw < 1018), so turning the knob to an end gives no channel
+ * fault. Other resistors need other values. One raw step is about 0.105 %LEL. */
 #ifdef GG_SIM_POT
-#define FIRMWARE_ZERO_RAW_MQ5 0u
+/** @brief Zero offset of the MQ-5 channel (simulation: the potentiometer left end stop). @req REQ-FUN-003 */
+#define FIRMWARE_ZERO_RAW_MQ5 36u
+/** @brief Gain of the MQ-5 channel, Q8 (simulation: 270/256, right end stop at 100 %LEL). @req REQ-FUN-003 */
+#define FIRMWARE_GAIN_Q8_MQ5 270u
 #else
+/** @brief Zero offset of the MQ-5 channel, raw ADC (lowest clean-air value on the bench). @req REQ-FUN-003 */
 #define FIRMWARE_ZERO_RAW_MQ5 111u
+/** @brief Gain of the MQ-5 channel, Q8: one raw LSB above the zero is 0.1 %LEL. @req REQ-FUN-003 */
+#define FIRMWARE_GAIN_Q8_MQ5 ((uint16_t)CALIB_GAIN_ONE)
 #endif
+/** @brief Zero offset of the MQ-2 channel, raw ADC (lowest clean-air value on the bench). @req REQ-FUN-003 */
 #define FIRMWARE_ZERO_RAW_MQ2 35u
+/** @brief Gain of the MQ-2 channel, Q8: one raw LSB above the zero is 0.1 %LEL. @req REQ-FUN-003 */
+#define FIRMWARE_GAIN_Q8_MQ2 ((uint16_t)CALIB_GAIN_ONE)
 
 /** @brief Number of gas channels. */
 #define FIRMWARE_CHANNELS 2u
