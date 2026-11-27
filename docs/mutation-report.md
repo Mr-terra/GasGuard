@@ -62,7 +62,6 @@ Each survivor is either killed by a new test, or recorded below as
 | `services/diag` | `diag.c:124`, `:125` | `<` / `>` into `<=` / `>=` in the minimum and maximum | Equivalent | When the two values are equal, both branches give the same value |
 | `services/diag` | `diag.c:193` | `delta < 0` into `<=` | Equivalent | `-0` is 0 |
 | `services/diag` | `diag.c:197` | `<=` into `<` in the bandgap tolerance | Equivalent | `delta * 100` is a multiple of 100 and the limit is 2250, so equality never happens |
-
 | `services/filter` | `filter.c:41` to `:45` | the clearing loops of `filter_init` changed (start, end, direction, value) | Equivalent | The sample and raw slots are only read once they have been written by a push: `count` and `raw_count` decide which slots are valid |
 | `services/filter` | `filter.c:65`, `:77` | `<` / `>` into `<=` / `>=` in `min_u16` / `max_u16` | Equivalent | When the two values are equal, both branches give the same value |
 | `services/filter` | `filter.c:135` | the ring index goes backwards (`+ 1` into `- 1`) | Equivalent | The ring is filled and emptied in the same order either way: the oldest slot is still the one overwritten, and the sum is the same |
@@ -71,12 +70,52 @@ Each survivor is either killed by a new test, or recorded below as
 | `app/channel_select` | `channel_select.c:37` | `>` into `>=` | Equivalent | An equal value replaces the maximum by the same value |
 | `services/calib` | `calib.c:71` | `raw > 1023` into `>=` in the temperature correction | Killed | `calib_temperature_correction_accepts_the_full_scale_raw` |
 | `services/calib` | `calib.c:50`, `:55`, `:79`, `:82` | a limit moved by one (zero, saturation, clamps) | Equivalent | At the equal value both branches give the same result: 0 above the zero is 0, and a clamp to a value it already has changes nothing |
+| `app/hmi` | `hmi.c:215`, `:224`, `:227`, `:228` | a backlight level of the functional test set to 42 | Killed | `hmi_functional_test_shows_red_green_blue_yellow_then_off`: the blue and yellow steps, and the channels that must stay off, were not checked |
+| `app/hmi` | `hmi.c:144` | `now - since` into `now + since` in the long press | Killed | `hmi_long_press_is_timed_from_its_own_start`: every long-press test started at 0 ms, where the two are equal |
+| `app/hmi` | `hmi.c:283` | `<` into `<=` when the unit is copied (one byte written past the text) | Killed | `hmi_format_lel_writes_nothing_after_its_terminator` |
+| `app/hmi` | `hmi.c:76` | period of an unknown state set to 42 | Killed | `hmi_unknown_state_sounds_the_buzzer_continuously`: the fail-safe steady tone was not tested |
+| `app/hmi` | `hmi.c:107`, `:108`, `:118`, `:127`, `:163`, `:202` | a `bool` set to `false` replaced by `42` | Equivalent | Mull artefact (see `diag.c`) |
+| `app/hmi` | `hmi.c:72` | period of the quiet states set to 42 | Equivalent | The beep length is 0: the buzzer is off for any period |
+| `app/hmi` | `hmi.c:77` | beep length of an unknown state set to 42 | Equivalent | The period is 1 ms: a beep of 1 ms or more is a steady tone either way |
+| `app/hmi` | `hmi.c:109`, `:164`, `:165` | a press or silence field set to 42 at init | Equivalent | Read only after `press_begin()` or `hmi_acknowledge()` has written it, since `held` and `active` start false |
+| `app/hmi` | `hmi.c:261` | `tenth` initialised to 42 | Equivalent | Written before it is read |
+| `app/hmi` | `hmi.c:272` | `n < 5` into `<=` in the digit loop | Equivalent | The largest value, 3276.7, has 4 integer digits: the loop ends on `whole == 0` first |
+| `app/hmi` | `hmi.c:298` | `conc < 0` into `<=` | Equivalent | 0 is shown as 0 either way |
+| `services/config` | `config.c:222` | repair of copy B removed | Killed | `config_load_uses_copy_a_and_repairs_copy_b` now reads copy B back: the test named the repair but did not check it |
+| `services/config` | `config.c:72`, `:73` | sign conversion of a 16-bit field changed (`>` into `>=` or `<=`, `-=` into `+=`) | Equivalent | Each mutant adds or removes 65536 before the cast to `int16_t`, which GCC and Clang reduce modulo 65536: the same value comes out. The code avoids that implementation-defined cast; the mutants bring it back |
+| `services/config` | `config.c:86`, `:87`, `:106`, `:167` | a CRC or status initialised to 42 | Equivalent | Written before it is read on every path; the CRC is not compared when its computation fails |
+| `services/config` | `config.c:107`, `:134` | a `bool` initialised to `false` replaced by `42` | Equivalent | Mull artefact |
+| `services/config` | `config.c:171` | `al1 <= 0` into `al1 < 0` | Equivalent | As in `detector.c:127`: `hysteresis >= 0` and `hysteresis < al1` already reject `al1 = 0` |
+| `services/config` | `config.c:197` | `!=` into `==` before an empty branch | Equivalent | The branch does nothing: a failed repair is not fatal by design |
+| `services/scheduler` | `scheduler.c:60` | init loop `i++` into `i--`, or `i < count` into `<=` | Killed | `scheduler_every_task_gets_its_own_period` (only task 0 was set) and `scheduler_with_eight_tasks_waits_for_all_eight_before_a_kick` (with eight tasks, `done[8]` overwrote `count`, and the watchdog was kicked with no task run) |
+| `services/scheduler` | `scheduler.c:83` | `i < count` into `<=` at the cycle start | Killed | `scheduler_with_eight_tasks_waits_for_all_eight_before_a_kick`, same overwrite of `count` |
+| `services/scheduler` | `scheduler.c:105`, `:107` | next due time from `now` instead of the last due time | Killed | `scheduler_task_a_little_late_keeps_its_rhythm`: a task checked 30 ms late drifted by 30 ms |
+| `services/scheduler` | `scheduler.c:63`, `:84`, `:175` | a `bool` set to `false` replaced by `42` | Equivalent | Mull artefact |
+| `services/scheduler` | `scheduler.c:58` | cycle start set to 42 at init | Equivalent | `main.c` starts every cycle with `scheduler_begin_cycle()` before it ends one |
+| `services/scheduler` | `scheduler.c:103`, `:107` | `< 2^31` into `<=` in the due test | Equivalent | Differs only for a gap of exactly 2^31 ms (24.8 days) between two calls; the scheduler runs every 100 ms |
+| `services/scheduler` | `scheduler.c:148` | saturation guard `<` into `<=` | Equivalent | As in `diag.c:62`: the count is compared with `>=` to the same limit |
+| `services/eventlog` | `eventlog.c:75`, `:108`, `:109`, `:122`, `:153`, `:191` | a CRC, status or head initialised to 42 | Equivalent | Written before it is read on every path |
+| `services/eventlog` | `eventlog.c:76` | a `bool` initialised to `false` replaced by `42` | Equivalent | Mull artefact |
+| `services/eventlog` | `eventlog.c:124` | `i < 4` into `<=` in the uptime loop | Equivalent | The fifth byte is the code byte, written by the next statement |
+| `services/eventlog` | `eventlog.c:157` | `slot >= 111` into `>` | Equivalent | Slot 111 would start at address 1020 and end past the 1024-byte EEPROM: `hal_eeprom_read()` returns the same `GG_ERR_RANGE`. The check stays, so the service does not rely on the HAL bound |
 
-After triage:
-- `services/diag`: 83 % (4 of the 20 survivors killed, the other 16 equivalent).
-- `app/detector`: 92 % (4 of the 16 survivors killed, the other 12 equivalent).
-- `services/filter`: 81 % (all 13 survivors equivalent).
-- `app/channel_select`: 90 % (1 of the 3 survivors killed, the other 2 equivalent).
-- `services/calib`: 91 % (1 of the 5 survivors killed, the other 4 equivalent).
+After triage (status on 2026-11-27, all ten modules triaged):
 
-The other survivors are still to triage (status on 2026-11-27).
+| Module | Score before | Killed by new tests | Equivalent | Score after |
+|---|---|---|---|---|
+| `services/crc16` | 100 % | 0 | 0 | 100 % |
+| `app/detector` | 89 % | 4 | 12 | 92 % |
+| `services/calib` | 89 % | 1 | 4 | 91 % |
+| `services/scheduler` | 84 % | 5 | 7 | 91 % |
+| `app/channel_select` | 85 % | 1 | 2 | 90 % |
+| `app/hmi` | 85 % | 7 | 14 | 90 % |
+| `services/eventlog` | 90 % | 0 | 9 | 90 % |
+| `services/config` | 87 % | 1 | 11 | 88 % |
+| `services/diag` | 79 % | 4 | 16 | 83 % |
+| `services/filter` | 81 % | 0 | 13 | 81 % |
+
+Every survivor left is equivalent: no mutant shows a behaviour that a test
+should catch and does not. No code bug was found; 23 behaviours that no test
+checked now have one. The scores do not reach 100 % because of Mull artefacts
+(a `bool` set to 42) and of defensive code (initial values, saturation guards)
+that the project keeps on purpose.
