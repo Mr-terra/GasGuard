@@ -1,6 +1,7 @@
 /**
  * @file cli.h
- * @brief Command line over the UART: `log` dumps the event log (REQ-LOG-004), `status`
+ * @brief Command line over the UART: `log` dumps the event log (REQ-LOG-004), `cfg` prints
+ * the configuration in use (REQ-LOG-006), `status`
  * prints the state and the raw inputs (REQ-LOG-005).
  *
  * The caller feeds the received bytes one at a time, and polls the dump
@@ -13,7 +14,7 @@
  * caller refreshes with cli_set_status(), so the parser never reads the
  * firmware state itself.
  *
- * @req REQ-LOG-004 REQ-LOG-005
+ * @req REQ-LOG-004 REQ-LOG-005 REQ-LOG-006
  */
 #ifndef CLI_H
 // DEV-02: include guard, not an unused macro
@@ -87,7 +88,7 @@ gg_status_t cli_init(cli_t *cli);
  * @param byte   Received byte.
  * @param write  Transmit function. Must not be NULL.
  * @return GG_OK, GG_ERR_NULL, or the error of the answer or of the event log.
- * @req REQ-LOG-004 REQ-LOG-005
+ * @req REQ-LOG-004 REQ-LOG-005 REQ-LOG-006
  */
 // DEV-05: app API, called by the firmware and tests; cppcheck sees one caller at this stage
 // cppcheck-suppress misra-c2012-8.7

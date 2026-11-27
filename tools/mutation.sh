@@ -31,7 +31,7 @@ TIMEOUT_MIN_MS="${TIMEOUT_MIN_MS:-1000}"
 # A bool or enum read with a value it cannot hold stops the test: a mutant that
 # skips an initialisation is then killed, instead of reading leftover memory.
 SANITIZE="-fsanitize=bool,enum -fno-sanitize-recover=all"
-DEFAULT_MODULES="app/detector app/channel_select app/hmi app/firmware services/diag services/filter services/calib services/crc16 services/config services/eventlog services/scheduler"
+DEFAULT_MODULES="app/detector app/channel_select app/hmi app/cli app/firmware services/diag services/filter services/calib services/crc16 services/config services/eventlog services/scheduler"
 
 if [ ! -x "$RUNNER" ] || [ ! -f "$PLUGIN" ]; then
     echo "Mull not found in $MULL_DIR (see README, 'Mutation testing')." >&2

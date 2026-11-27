@@ -1,6 +1,6 @@
 /**
  * @file cli.c
- * @brief Command line: receive a line, run `log` or `status`, print the answer as text.
+ * @brief Command line: receive a line, run `log`, `status` or `cfg`, print the answer as text.
  *
  * How it works
  * ------------
@@ -14,8 +14,10 @@
  * "<channel> <peak>", so the operator never decodes it by hand. `status` answers
  * at once from the snapshot the caller keeps up to date; sent during a `log`
  * dump, it may find the transmit buffer full and be lost, so it is sent again.
+ * `cfg` answers the same way from the configuration the caller gives: it only
+ * reads, nothing can be changed from the PC.
  *
- * @req REQ-LOG-004 REQ-LOG-005
+ * @req REQ-LOG-004 REQ-LOG-005 REQ-LOG-006
  */
 #include <stddef.h>
 #include <stdbool.h>
@@ -239,6 +241,21 @@ static bool line_is(const cli_t *cli, const char *word)
 }
 
 /**
+ * @brief A signed value as an unsigned number for the text line: a negative one is 0.
+ * @param value  Value to print.
+ * @return The value, or 0 when it is negative.
+ */
+static uint32_t non_negative(gg_conc_t value)
+{
+    uint32_t result = 0u;
+
+    if (value > 0) {
+        result = (uint32_t)value;
+    }
+    return result;
+}
+
+/**
  * @brief Print the `status` line: "STATUS <state> <conc> <mq5> <mq2> <temp> <temp_valid>".
  *
  * A negative concentration (below the zero offset) prints as 0: the line uses
@@ -252,16 +269,12 @@ static bool line_is(const cli_t *cli, const char *word)
 static gg_status_t print_status(const cli_status_t *status, cli_write_fn write)
 {
     cli_out_t out;
-    uint32_t conc = 0u;
 
-    if (status->conc > 0) {
-        conc = (uint32_t)status->conc;
-    }
     out.len = 0u;
     out_text(&out, "STATUS ");
     out_uint32(&out, status->state);
     out_byte(&out, CLI_ASCII_SPACE);
-    out_uint32(&out, conc);
+    out_uint32(&out, non_negative(status->conc));
     out_byte(&out, CLI_ASCII_SPACE);
     out_uint32(&out, status->raw_mq5);
     out_byte(&out, CLI_ASCII_SPACE);
@@ -270,6 +283,37 @@ static gg_status_t print_status(const cli_status_t *status, cli_write_fn write)
     out_uint32(&out, status->raw_temp);
     out_byte(&out, CLI_ASCII_SPACE);
     out_uint32(&out, status->temp_valid ? 1u : 0u);
+    out_byte(&out, CLI_ASCII_CR);
+    out_byte(&out, CLI_ASCII_LF);
+    return out_flush(&out, write);
+}
+
+/**
+ * @brief Print the `cfg` line: "CFG <al1> <al2> <hysteresis> <warmup_s> <source>".
+ *
+ * Validation (REQ-CFG-003) never lets a negative value through; one would print
+ * as 0, as in the `status` line.
+ *
+ * @param config  Configuration to print.
+ * @param write   Transmit function.
+ * @return GG_OK or the transmit error.
+ * @req REQ-LOG-006
+ */
+static gg_status_t print_config(const cli_config_t *config, cli_write_fn write)
+{
+    cli_out_t out;
+
+    out.len = 0u;
+    out_text(&out, "CFG ");
+    out_uint32(&out, non_negative(config->al1));
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, non_negative(config->al2));
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, non_negative(config->hysteresis));
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, config->warmup_s);
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, config->source);
     out_byte(&out, CLI_ASCII_CR);
     out_byte(&out, CLI_ASCII_LF);
     return out_flush(&out, write);
@@ -285,6 +329,8 @@ static gg_status_t run_line(cli_t *cli, cli_write_fn write)
         status = start_dump(cli);
     } else if (line_is(cli, "status")) {
         status = print_status(&cli->status, write);
+    } else if (line_is(cli, "cfg")) {
+        status = print_config(&cli->config, write);
     } else if (cli->len > 0u) {
         err.len = 0u;
         out_text(&err, "ERR\r\n");
@@ -312,6 +358,11 @@ gg_status_t cli_init(cli_t *cli)
         cli->status.raw_mq2 = 0u;
         cli->status.raw_temp = 0u;
         cli->status.temp_valid = false;
+        cli->config.al1 = 0;
+        cli->config.al2 = 0;
+        cli->config.hysteresis = 0;
+        cli->config.warmup_s = 0u;
+        cli->config.source = 0u;
     }
     return status;
 }
@@ -324,6 +375,18 @@ gg_status_t cli_set_status(cli_t *cli, const cli_status_t *status)
         result = GG_ERR_NULL;
     } else {
         cli->status = *status;
+    }
+    return result;
+}
+
+gg_status_t cli_set_config(cli_t *cli, const cli_config_t *config)
+{
+    gg_status_t result = GG_OK;
+
+    if ((cli == NULL) || (config == NULL)) {
+        result = GG_ERR_NULL;
+    } else {
+        cli->config = *config;
     }
     return result;
 }

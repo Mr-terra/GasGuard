@@ -16,7 +16,7 @@
  * task was serviced and the scheduler is healthy (REQ-SAF-005, REQ-SAF-008).
  *
  * @req REQ-SAF-001 REQ-SAF-005 REQ-SAF-006 REQ-SAF-008 REQ-SAF-009
- * @req REQ-HMI-001 REQ-HMI-002 REQ-HMI-003 REQ-LOG-004 REQ-LOG-005 REQ-ALM-007
+ * @req REQ-HMI-001 REQ-HMI-002 REQ-HMI-003 REQ-LOG-004 REQ-LOG-005 REQ-LOG-006 REQ-ALM-007
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -305,7 +305,7 @@ static gg_status_t task_hmi(uint32_t now_ms)
 }
 
 /**
- * @brief Read the command line from the UART, without blocking (REQ-LOG-004, REQ-LOG-005).
+ * @brief Read the command line from the UART, without blocking (REQ-LOG-004, REQ-LOG-005, REQ-LOG-006).
  *
  * An error of a command does not stop the watchdog: only the safety tasks do.
  * @return GG_OK.
@@ -375,6 +375,15 @@ static gg_status_t boot(void)
     }
     if (status == GG_OK) {
         status = cli_init(&cli);
+    }
+    if (status == GG_OK) {
+        /* The configuration does not change after the boot: the `cfg` answer is set once (REQ-LOG-006). */
+        cli_config_t config;
+
+        status = firmware_config(&fw, &config);
+        if (status == GG_OK) {
+            status = cli_set_config(&cli, &config);
+        }
     }
     if (status == GG_OK) {
         status = scheduler_init(&sched, TASK_COUNT, k_periods, 0u);

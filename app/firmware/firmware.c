@@ -258,23 +258,24 @@ static bool sample_channel(uint8_t ch, firmware_t *fw, uint32_t now_ms, gg_conc_
 /**
  * @brief Log the reset cause, then load the configuration and log it unless copy A was used.
  * @param cfg    Receives the configuration.
+ * @param source Receives where it was loaded from (kept for the `cfg` command, REQ-LOG-006).
  * @param cause  Reset cause.
  * @param now_ms Current time.
  * @return The first error, or GG_OK.
  */
-static gg_status_t boot_load_config(config_t *cfg, hal_reset_cause_t cause, uint32_t now_ms)
+static gg_status_t boot_load_config(config_t *cfg, config_source_t *source, hal_reset_cause_t cause,
+                                    uint32_t now_ms)
 {
     gg_status_t status = GG_OK;
-    config_source_t source = CONFIG_SRC_DEFAULTS;
     eventlog_entry_t reset_event = { now_ms / FIRMWARE_MS_PER_S, EVENTLOG_RESET, (uint16_t)cause };
 
     status = eventlog_append(&reset_event);
     if (status == GG_OK) {
-        status = config_load(cfg, &source);
+        status = config_load(cfg, source);
     }
     /* Logged whenever the primary copy was not the one used: copy B or the defaults (SC-11, SC-12). */
-    if ((status == GG_OK) && (source != CONFIG_SRC_COPY_A)) {
-        eventlog_entry_t config_event = { now_ms / FIRMWARE_MS_PER_S, EVENTLOG_CONFIG, (uint16_t)source };
+    if ((status == GG_OK) && (*source != CONFIG_SRC_COPY_A)) {
+        eventlog_entry_t config_event = { now_ms / FIRMWARE_MS_PER_S, EVENTLOG_CONFIG, (uint16_t)*source };
 
         status = eventlog_append(&config_event);
     }
@@ -809,19 +810,21 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
     if (fw == NULL) {
         status = GG_ERR_NULL;
     } else {
-        config_t cfg;
         uint8_t starts = 0u;
 
+        /* Defaults until the load: the `cfg` answer is never read from unset memory. */
+        (void)config_defaults(&fw->config);   /* Fails only on a NULL pointer. */
+        fw->config_source = CONFIG_SRC_DEFAULTS;
         status = boot_count_start(&starts);
         fw->start_ms = now_ms;
         fw->start_count_cleared = false;
         fw->bandgap_from_ms = now_ms;
         fw->bandgap_wait_ms = FIRMWARE_BANDGAP_FIRST_MS;
         if (status == GG_OK) {
-            status = boot_load_config(&cfg, cause, now_ms);
+            status = boot_load_config(&fw->config, &fw->config_source, cause, now_ms);
         }
         if (status == GG_OK) {
-            status = boot_start_detector(fw, &cfg, now_ms);
+            status = boot_start_detector(fw, &fw->config, now_ms);
         }
         if (status == GG_OK) {
             status = boot_init_channels(fw);
@@ -1118,6 +1121,26 @@ gg_status_t firmware_status(const firmware_t *fw, cli_status_t *out)
         out->raw_mq2 = fw->last_raw[FIRMWARE_CHANNEL_MQ2];
         out->raw_temp = fw->temp_raw;
         out->temp_valid = fw->temp_valid;
+    }
+    return status;
+}
+
+/**
+ * @brief Fill the answer of the `cfg` command from the configuration loaded at boot.
+ * @req REQ-LOG-006
+ */
+gg_status_t firmware_config(const firmware_t *fw, cli_config_t *out)
+{
+    gg_status_t status = GG_OK;
+
+    if ((fw == NULL) || (out == NULL)) {
+        status = GG_ERR_NULL;
+    } else {
+        out->al1 = fw->config.al1;
+        out->al2 = fw->config.al2;
+        out->hysteresis = fw->config.hysteresis;
+        out->warmup_s = fw->config.warmup_s;
+        out->source = (uint8_t)fw->config_source;
     }
     return status;
 }

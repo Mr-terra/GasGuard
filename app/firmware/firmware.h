@@ -24,6 +24,7 @@
 #include "drivers/button/button.h"
 #include "hal/reset_cause/reset_cause.h"
 #include "services/calib/calib.h"
+#include "services/config/config.h"
 #include "services/diag/diag.h"
 #include "services/eventlog/eventlog.h"
 #include "services/filter/filter.h"
@@ -173,6 +174,8 @@ typedef struct {
     uint16_t last_raw[FIRMWARE_CHANNELS];    /**< Raw ADC value of each gas channel at the last sample, 0 if the read failed (REQ-LOG-005). */
     uint16_t temp_raw;                       /**< Raw ADC value of the temperature input at the last sample (REQ-FUN-004). */
     bool temp_valid;                         /**< The last temperature reading worked and is in its valid range. */
+    config_t config;                         /**< Configuration loaded at boot, shown by the `cfg` command (REQ-LOG-006). */
+    config_source_t config_source;           /**< Where it was loaded from: copy A, copy B or the defaults. */
     uint32_t start_ms;                       /**< Time of the start: the start counter is cleared 60 s after the warm-up (REQ-SAF-011). */
     bool start_count_cleared;                /**< The start counter was cleared during this run. */
 } firmware_t;
