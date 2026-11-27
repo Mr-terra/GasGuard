@@ -16,8 +16,7 @@ multimeter or the serial monitor (tools in
 |---|---|---|
 | Watchdog timing | Bench image, `#h` (`tools\bench.ps1 -Command '#h'`), with no `log` dump running: reset about 500 ms after the last kick. Measured value = gap `BENCH HANG` to `BENCH BOOT`, minus the boot time printed; it reads the watchdog timeout plus less than 20 ms (start-up before the timer, about 3 ms of line length, USB and Windows latency). The watchdog oscillator itself is only accurate to about ±10 %. No reset in normal running | REQ-SAF-005 |
 | Stack watermark | Bench image: last number of the `BENCH` line after boot, after a minute, and after an alarm, a `log` dump and a MAINTENANCE; must stay above 64 bytes. The bench image has 109 more bytes of static RAM (810 against 701), so the product image has at least about 109 bytes more free stack than the value read (the bench calls also use some stack) | REQ-SAF-009 |
-| ALARM_2 silence limit | Buzzer connected (it was not on 2026-11-19, waiting for new cables): ALARM_2, a short press silences it, more short presses before 60 s do not extend it, the buzzer sounds again 60 s after the first press while the gas is still there | REQ-HMI-004 |
-| Buzzer patterns | 1 Hz in ALARM_1 (4 Hz in ALARM_2 and one beep every 5 s in FAULT were heard on Day 5) | REQ-HMI-003 |
+| Buzzer patterns | 4 Hz in ALARM_2 and one beep every 5 s in FAULT were heard on Day 5, 1 Hz in ALARM_1 on 2026-11-27: all three confirmed | REQ-HMI-003 |
 | Bandgap | Raw value of the bandgap against AVcc (expected near 0xED at 4.75 V) | REQ-SAF-004 |
 | Watchdog reset cause | Bench image, after `#h`: the `RESET` entry of the log shows the watchdog cause (the bootloader can clear the reset flags first) | REQ-SAF-006 |
 | Display time | Bench image: third number of the `BENCH` line, after state changes (alarm, FAULT blink); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
@@ -26,6 +25,21 @@ multimeter or the serial monitor (tools in
 | All channels stuck | One night with both sensors in clean air: any FAULT `6` (stuck) ends by itself when a channel moves; no restart needed | REQ-SAF-003, REQ-SAF-007 |
 | Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (111 and 35). A value under an offset means a leak reads low by the gap: lower the offset (FMEA F45) | REQ-FUN-003 |
 | Calibration in the configuration | REQ-FUN-003 is **only partly met**: the zero offsets are compiled in (`FIRMWARE_ZERO_RAW_*`), not stored in the configuration, and the span is not checked with a reference gas. The trace shows code and tests for REQ-FUN-003, not this gap. Decision of the author (Day 5): v1.0 ships with the current compiled-in values; the values are changed later | REQ-FUN-003 |
+
+## Day 5 — buzzer, silence and bench supply (2026-11-27)
+
+Firmware: `main` at `8e76327`, simulation image (`gasguard_sim.hex`, flashed
+with `-Bench`), supply on the DC jack plus USB. Results given by the author.
+
+| Step | Result | Requirement |
+|---|---|---|
+| ALARM_1 buzzer rate | Pass: potentiometer between 10 and 25 %LEL, ALARM 1, one beep per second | REQ-HMI-003 |
+| ALARM_2 silence limit | Pass: 28.8 %LEL, ALARM 2; a short press silences the buzzer; a second short press at 30 s does not extend the silence; the buzzer sounds again 60 s after the first press | REQ-HMI-004 |
+| ALARM_2 reset | Pass: back to 3.6 %LEL, long press of 3 s, NORMAL | REQ-ALM-004, REQ-HMI-005 |
+| ALARM_1 silence | Observation: a short press in ALARM_1 silences the buzzer until the state changes; it never sounds again on its own. This is what REQ-HMI-004 asks (no time limit for ALARM_1); the relay stays released and the display shows ALARM 1. Decision of the author pending | REQ-HMI-004 |
+| Potentiometer at its end stops | **Bench set-up fault, fixed**: at the left end stop the potentiometer read 5 (the open-circuit limit), so the channel was left out (`CHANNEL 0`) and came back only after 60 s of valid readings (REQ-SAF-002, as designed). Two 330 Ω resistors in series with the module supply (section 1 of `07-hardware.md`) give 36 at the left end and 986 at the right end: 3.6 to 98.6 %LEL, no channel fault | REQ-SAF-002, FMEA F41 |
+| Bandgap at power-up | Observation: `BANDGAP 266` then `FAULT 1` at 0 s on some starts made by plugging the jack or the USB (entries 45, 74, 79 of this session). A start made by the reset button with the supply stable gave no `BANDGAP` (entries 82 to 84), and the 5V pin read 5.12 V: the supply dips for a moment when it is plugged, and the check at 0 s sees it. Change of REQ-SAF-004 asked by the author (measure later, confirm with a second measurement) | REQ-SAF-004 |
+| Start counter | Observation: every start counts, plugging and unplugging included (the bootloader clears the reset flags), so a series of rewirings gives `FAULT 5`, as FMEA F33 says. Bench habit: wire with the power off, power once, and let it run 3 min before a deliberate reset | REQ-SAF-011 |
 
 ## Day 5 — warm-up extension (2026-11-19)
 
@@ -42,9 +56,8 @@ the MQ-5. Each case starts with a reset; the line 2 of the display gives the
 | D, gas rises to AL2 during the extension | About 15 %LEL, then above 25 %LEL while `WARMUP +1 MIN` was shown | Pass: ALARM 2 at once, without waiting for the end of the minute | REQ-ALM-007, REQ-ALM-002 |
 | Touch refused with gas | NORMAL, about 9 %LEL, touch held 3 s; then below 8.0 %LEL, touch held 3 s | Pass: no `MAINT` at about 9 %LEL, NORMAL kept; `MAINT` entered below 8.0 %LEL | REQ-HMI-008 |
 
-Still open: the 60 s limit of the ALARM_2 silence (REQ-HMI-004). The buzzer
-was not connected in this session (waiting for new cables); the step is in the
-open list above.
+The 60 s limit of the ALARM_2 silence (REQ-HMI-004) was not run in this session
+(buzzer not connected); it passed on 2026-11-27.
 
 ## Day 5 — relay output D5 at reset (2026-11-17)
 
