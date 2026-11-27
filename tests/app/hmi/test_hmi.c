@@ -527,6 +527,73 @@ static void test_hmi_alarm_1_silence_does_not_use_up_the_alarm_2_budget(void)
     TEST_ASSERT_TRUE(alarm_2_sounds_at(&silence, 160000u));
 }
 
+/** @brief Check the three backlight levels of one functional test step. */
+static void assert_test_colour(uint32_t elapsed_ms, uint8_t red, uint8_t green, uint8_t blue)
+{
+    hmi_test_out_t out;
+    bool running = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_test_outputs(elapsed_ms, &out, &running));
+    TEST_ASSERT_EQUAL_UINT8(red, out.red);
+    TEST_ASSERT_EQUAL_UINT8(green, out.green);
+    TEST_ASSERT_EQUAL_UINT8(blue, out.blue);
+}
+
+/* @verifies REQ-HMI-006 */
+static void test_hmi_functional_test_shows_red_green_blue_yellow_then_off(void)
+{
+    /* Each step lights only its own colour: the other channels are off. */
+    assert_test_colour(0u, 0xFFu, 0u, 0u);
+    assert_test_colour(HMI_TEST_STEP_MS, 0u, 0xFFu, 0u);
+    assert_test_colour(2u * HMI_TEST_STEP_MS, 0u, 0u, 0xFFu);
+    assert_test_colour(3u * HMI_TEST_STEP_MS, 0xFFu, 0xFFu, 0u);
+    assert_test_colour(4u * HMI_TEST_STEP_MS, 0u, 0u, 0u);
+    assert_test_colour(5u * HMI_TEST_STEP_MS, 0u, 0u, 0u);
+}
+
+/* @verifies REQ-HMI-005 */
+static void test_hmi_long_press_is_timed_from_its_own_start(void)
+{
+    /* A press that starts late in the uptime: 3 s from its start, not from boot. */
+    hmi_press_t press;
+    hmi_press_event_t event = HMI_PRESS_LONG;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_press_init(&press));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_press_step(&press, true, 10000u, &event));
+    TEST_ASSERT_EQUAL_INT(HMI_PRESS_NONE, event);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_press_step(&press, true, 12999u, &event));
+    TEST_ASSERT_EQUAL_INT(HMI_PRESS_NONE, event);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_press_step(&press, true, 13000u, &event));
+    TEST_ASSERT_EQUAL_INT(HMI_PRESS_LONG, event);
+}
+
+/* @verifies REQ-HMI-001 REQ-NFR-002 */
+static void test_hmi_format_lel_writes_nothing_after_its_terminator(void)
+{
+    /* The longest text fills HMI_LEL_TEXT_MAX bytes exactly; the byte after it is untouched. */
+    char text[HMI_LEL_TEXT_MAX + 1u];
+
+    text[HMI_LEL_TEXT_MAX] = 'X';
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_format_lel(INT16_MAX, text, HMI_LEL_TEXT_MAX));
+    TEST_ASSERT_EQUAL_STRING("3276.7 %LEL", text);
+    TEST_ASSERT_EQUAL_CHAR('X', text[HMI_LEL_TEXT_MAX]);
+}
+
+/* @verifies REQ-HMI-003 */
+static void test_hmi_unknown_state_sounds_the_buzzer_continuously(void)
+{
+    /* Fail-safe: a corrupted state value gives a steady tone, never silence. */
+    hmi_silence_t silence;
+    bool on = false;
+    uint32_t t;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_silence_init(&silence));
+    for (t = 0u; t < 100u; t++) {
+        TEST_ASSERT_EQUAL_INT(GG_OK, hmi_buzzer_on((detector_state_t)99, &silence, t, &on));
+        TEST_ASSERT_TRUE(on);
+    }
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -568,5 +635,9 @@ int main(void)
     RUN_TEST(test_hmi_alarm_1_silence_after_an_alarm_1_press_is_not_limited);
     RUN_TEST(test_hmi_alarm_2_silence_budget_across_the_clock_wrap);
     RUN_TEST(test_hmi_alarm_1_silence_does_not_use_up_the_alarm_2_budget);
+    RUN_TEST(test_hmi_functional_test_shows_red_green_blue_yellow_then_off);
+    RUN_TEST(test_hmi_long_press_is_timed_from_its_own_start);
+    RUN_TEST(test_hmi_format_lel_writes_nothing_after_its_terminator);
+    RUN_TEST(test_hmi_unknown_state_sounds_the_buzzer_continuously);
     return UNITY_END();
 }
