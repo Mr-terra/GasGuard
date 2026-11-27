@@ -204,6 +204,8 @@ static void test_config_load_uses_copy_a_and_repairs_copy_b(void)
     config_t loaded;
     config_source_t source = CONFIG_SRC_DEFAULTS;
     uint8_t byte = 0u;
+    uint8_t copy_a[CONFIG_COPY_SIZE];
+    uint8_t copy_b[CONFIG_COPY_SIZE];
 
     TEST_ASSERT_EQUAL_INT(GG_OK, config_store(&stored));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_read(CONFIG_ADDR_B + 2u, &byte, 1u));
@@ -213,6 +215,11 @@ static void test_config_load_uses_copy_a_and_repairs_copy_b(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, config_load(&loaded, &source));
     TEST_ASSERT_EQUAL_INT(CONFIG_SRC_COPY_A, source);
     TEST_ASSERT_EQUAL_INT16(150, loaded.al1);
+
+    /* Copy B is rewritten from copy A: the two copies are identical again. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_read(CONFIG_ADDR_A, copy_a, CONFIG_COPY_SIZE));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_read(CONFIG_ADDR_B, copy_b, CONFIG_COPY_SIZE));
+    TEST_ASSERT_EQUAL_MEMORY(copy_a, copy_b, CONFIG_COPY_SIZE);
 }
 
 /* @verifies REQ-CFG-003 */
