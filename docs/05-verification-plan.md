@@ -23,9 +23,12 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 
 ## 3. Mandatory scenario tests (L3)
 
-**Status (end of Day 2):** SC-01 to SC-10 and SC-13 are implemented in
-`tests/scenarios/test_scenarios.c`. Deviations from the table below, all deliberate:
-- SC-01 starts in WARMUP: INIT and SELF_TEST are not implemented yet (Day 4).
+**Status:** SC-01 to SC-10 and SC-13 are implemented in
+`tests/scenarios/test_scenarios.c` (Day 2). Deviations from the table below, all deliberate:
+- SC-01 starts in WARMUP: INIT and SELF_TEST are the boot sequence of
+  `firmware_boot()`, not detector states (`docs/01` §3); the boot is tested in
+  `tests/app/firmware/test_firmware.c` (reset cause, configuration source,
+  start counter, failed boot).
 - SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 in
   `tests/scenarios/test_scenarios_day4.c` (SC-16 with the real scheduler). SC-15 (bandgap) is
   unit-tested in `tests/services/diag/test_diag.c`.
@@ -33,7 +36,7 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 
 | ID | Scenario | Expected |
 |---|---|---|
-| SC-01 | Boot, healthy sensors | INIT → SELF_TEST → WARMUP → NORMAL after warm-up time |
+| SC-01 | Boot, healthy sensors | Boot (INIT, SELF_TEST) → WARMUP → NORMAL after warm-up time |
 | SC-02 | Gas ramp 0 → 30 %LEL | ALARM_1 at ≥ 10 % (3 samples), ALARM_2 at ≥ 25 % |
 | SC-03 | Single spike 50 %LEL for 1 sample | No alarm |
 | SC-04 | Oscillation 9–11 %LEL | ALARM_1 does not chatter |

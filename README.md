@@ -124,13 +124,17 @@ Design decisions are recorded as ADRs in
 ### Operating modes
 
 ```
-power-on → INIT → SELF_TEST → WARMUP → NORMAL ⇄ ALARM_1 → ALARM_2 (latched)
+power-on → boot (INIT, SELF_TEST) → WARMUP → NORMAL ⇄ ALARM_1 → ALARM_2 (latched)
                                           ⇅
                                      MAINTENANCE  (automatic exit after 10 min)
 
 Any state → FAULT   (all channels faulty, ADC fault, 3 overruns, stack low)
 ```
 
+- **Boot**: INIT (relay low, reset cause logged, configuration loaded) and
+  SELF_TEST (channels, stack and start counter initialised) are the boot
+  sequence, not detector states. A failed boot resets the board through the
+  watchdog.
 - **WARMUP** lasts 120 s by default (configurable 30–600 s). Alarms are inhibited
   and the display says so. If the gas is still between AL1 and AL2 at its end (a
   sensor left unpowered for days reads high for a while), the warm-up is extended
@@ -411,7 +415,7 @@ Verification follows four levels, defined in
 | L3 Scenario | CI (PC) | Full detector driven by scripted ADC sequences, time-stepped | Unity, `hal/*/*_fake.c` |
 | L4 Hardware | Bench | Real board, potentiometer, then butane from an unlit lighter | Manual, multimeter, event log |
 
-Scenario tests SC-01 to SC-10 and SC-13 are implemented (Day 2), with two deviations: SC-01 starts in WARMUP (INIT and SELF_TEST come on Day 4), and SC-15 is unit-tested only. SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 (`tests/scenarios/test_scenarios_day4.c`). They cover boot, alarms,
+Scenario tests SC-01 to SC-10 and SC-13 are implemented (Day 2), with two deviations: SC-01 starts in WARMUP (INIT and SELF_TEST are the boot sequence, tested through `firmware_boot()` in the firmware tests), and SC-15 is unit-tested only. SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 (`tests/scenarios/test_scenarios_day4.c`). They cover boot, alarms,
 latching, sensor faults, configuration recovery, maintenance timeout, bandgap
 failure and task overruns.
 

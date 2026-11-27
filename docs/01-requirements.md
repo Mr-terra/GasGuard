@@ -33,7 +33,10 @@ its own measurement, it must say so and move to a safe state.
 
 ## 3. Operating modes
 
-`INIT → SELF_TEST → WARMUP → NORMAL ⇄ ALARM_1 → ALARM_2 (latched)`
+`WARMUP → NORMAL ⇄ ALARM_1 → ALARM_2 (latched)`, after a boot sequence (INIT:
+relay low, reset cause logged, configuration loaded; SELF_TEST: channels, stack
+and start counter initialised; a failed boot resets the board through the
+watchdog).
 Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited).
 
 ## 4. Functional requirements

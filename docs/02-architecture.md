@@ -95,15 +95,22 @@ a requirement, and it is measured on the bench (docs/test-report.md).
 
 ## 3. Detector state machine
 
+INIT and SELF_TEST are the boot sequence of `main.c` and `firmware_boot()`,
+not states of the detector (`docs/01` §3): INIT sets the relay low, logs the
+reset cause and loads the configuration; SELF_TEST initialises the channels,
+paints the stack and counts the start. A failed step stops the boot before the
+watchdog is fed, so the board resets and tries again (REQ-SAF-005, REQ-SAF-011).
+The detector itself starts in WARMUP.
+
 ```
             power-on
                │
-             INIT ──(reset cause, config load)──► SELF_TEST
-                                                     │ pass        fail
-                                                     ▼              │
-                                                  WARMUP            │
-                                                     │ timer        │
-                                                     ▼              ▼
+             INIT ──(reset cause, config load)──► SELF_TEST ──fail──► watchdog reset
+                     (boot sequence, not a           │ pass
+                      detector state)                ▼
+                                                  WARMUP
+                                                     │ timer
+                                                     ▼
      MAINTENANCE ◄──touch 3 s── NORMAL ──≥AL1 x3──► ALARM_1     FAULT
           │  (10 min max)        ▲  ▲                  │          ▲
           └──────────────────────┘  └──<AL1-hyst x10───┘          │
