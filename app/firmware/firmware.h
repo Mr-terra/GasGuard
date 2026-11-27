@@ -275,6 +275,17 @@ gg_status_t firmware_report_timing(firmware_t *fw, bool overrun, bool fault, uin
 gg_status_t firmware_status(const firmware_t *fw, cli_status_t *out);
 
 /**
+ * @brief Fill the answer of the `cfg` command: the configuration in use and its source.
+ * @param fw   Firmware state, after firmware_boot(). Must not be NULL.
+ * @param out  Receives the configuration. Must not be NULL.
+ * @return GG_OK or GG_ERR_NULL.
+ * @req REQ-LOG-006
+ */
+// DEV-05: app API, called by main.c only (outside the lint scope) and the tests
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t firmware_config(const firmware_t *fw, cli_config_t *out);
+
+/**
  * @brief Current detector state.
  * @param fw  Firmware state.
  * @return The state, or DET_STATE_FAULT if fw is NULL.

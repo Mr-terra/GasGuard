@@ -2517,6 +2517,61 @@ static void test_firmware_getters_give_the_safe_value_for_null(void)
     TEST_ASSERT_FALSE(firmware_test_running(NULL));
 }
 
+/* @verifies REQ-LOG-006 REQ-CFG-002 */
+static void test_firmware_config_reports_the_defaults_and_their_source(void)
+{
+    cli_config_t out = { 1, 1, 1, 1u, 9u };
+
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
+    TEST_ASSERT_EQUAL_INT(CONFIG_AL1_DEFAULT, out.al1);
+    TEST_ASSERT_EQUAL_INT(CONFIG_AL2_DEFAULT, out.al2);
+    TEST_ASSERT_EQUAL_INT(CONFIG_HYSTERESIS_DEFAULT, out.hysteresis);
+    TEST_ASSERT_EQUAL_UINT16(CONFIG_WARMUP_DEFAULT_S, out.warmup_s);
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)CONFIG_SRC_DEFAULTS, out.source);
+}
+
+/* @verifies REQ-LOG-006 REQ-CFG-002 */
+static void test_firmware_config_reports_the_stored_values_and_the_copy_used(void)
+{
+    config_t cfg;
+    cli_config_t out = { 0, 0, 0, 0u, 9u };
+    uint8_t byte = 0u;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, config_defaults(&cfg));
+    cfg.al1 = 150;
+    cfg.al2 = 300;
+    cfg.hysteresis = 30;
+    cfg.warmup_s = 60u;
+    TEST_ASSERT_EQUAL_INT(GG_OK, config_store(&cfg));
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
+    TEST_ASSERT_EQUAL_INT(150, out.al1);
+    TEST_ASSERT_EQUAL_INT(300, out.al2);
+    TEST_ASSERT_EQUAL_INT(30, out.hysteresis);
+    TEST_ASSERT_EQUAL_UINT16(60u, out.warmup_s);
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)CONFIG_SRC_COPY_A, out.source);
+
+    /* Copy A damaged: the same values, from copy B. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_read(CONFIG_ADDR_A, &byte, 1u));
+    byte = (uint8_t)(byte ^ 0x01u);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_write(CONFIG_ADDR_A, &byte, 1u));
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
+    TEST_ASSERT_EQUAL_INT(150, out.al1);
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)CONFIG_SRC_COPY_B, out.source);
+}
+
+/* @verifies REQ-LOG-006 REQ-NFR-002 */
+static void test_firmware_config_rejects_null(void)
+{
+    cli_config_t out = { 0, 0, 0, 0u, 0u };
+
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, firmware_config(NULL, &out));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, firmware_config(&fw, NULL));
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -2636,5 +2691,8 @@ int main(void)
     RUN_TEST(test_firmware_status_before_the_first_sample_reports_zeros);
     RUN_TEST(test_firmware_status_reports_the_concentration_and_zero_for_a_failed_read);
     RUN_TEST(test_firmware_getters_give_the_safe_value_for_null);
+    RUN_TEST(test_firmware_config_reports_the_defaults_and_their_source);
+    RUN_TEST(test_firmware_config_reports_the_stored_values_and_the_copy_used);
+    RUN_TEST(test_firmware_config_rejects_null);
     return UNITY_END();
 }

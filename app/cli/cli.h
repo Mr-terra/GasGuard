@@ -46,6 +46,15 @@ typedef struct {
     bool temp_valid;      /**< True when the temperature reading is in its valid range. */
 } cli_status_t;
 
+/** @brief Configuration printed by the `cfg` command (REQ-LOG-006). */
+typedef struct {
+    gg_conc_t al1;         /**< ALARM_1 threshold, 0.1 %LEL. */
+    gg_conc_t al2;         /**< ALARM_2 threshold, 0.1 %LEL. */
+    gg_conc_t hysteresis;  /**< ALARM_1 hysteresis, 0.1 %LEL. */
+    uint16_t warmup_s;     /**< Warm-up time, seconds. */
+    uint8_t source;        /**< Where it was loaded from, as in the CONFIG entries of the log: 0 copy A, 1 copy B, 2 defaults. */
+} cli_config_t;
+
 /** @brief Parser and dump state. Owned by the caller. */
 typedef struct {
     uint8_t line[CLI_LINE_MAX];  /**< Bytes of the current line, not zero-terminated. */
@@ -54,6 +63,7 @@ typedef struct {
     uint8_t dump_head;           /**< Ring head taken when the dump started. */
     uint8_t dump_index;          /**< Next position of the dump, 0 .. EVENTLOG_ENTRIES. */
     cli_status_t status;         /**< Last snapshot given by cli_set_status(). */
+    cli_config_t config;         /**< Last configuration given by cli_set_config(). */
 } cli_t;
 
 /**
@@ -108,5 +118,16 @@ gg_status_t cli_poll(cli_t *cli, cli_write_fn write);
 // DEV-05: app API, called by main.c only (outside the lint scope) and the tests
 // cppcheck-suppress misra-c2012-8.7
 gg_status_t cli_set_status(cli_t *cli, const cli_status_t *status);
+
+/**
+ * @brief Keep a copy of the configuration the `cfg` command prints.
+ * @param cli     Parser state. Must not be NULL.
+ * @param config  Configuration to copy. Must not be NULL.
+ * @return GG_OK or GG_ERR_NULL.
+ * @req REQ-LOG-006
+ */
+// DEV-05: app API, called by main.c only (outside the lint scope) and the tests
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t cli_set_config(cli_t *cli, const cli_config_t *config);
 
 #endif /* CLI_H */

@@ -116,6 +116,7 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 | REQ-LOG-003 | The firmware shall write the log only on events (never periodically), to limit EEPROM wear. |
 | REQ-LOG-004 | The log shall be dumpable over UART (38400 baud, 8N1) on the command `log`. |
 | REQ-LOG-005 | On the UART command `status`, the firmware shall answer one line with the detector state, the concentration in use, the last raw values of the gas channels and of the temperature input, and whether the temperature reading is valid. |
+| REQ-LOG-006 | On the UART command `cfg`, the firmware shall answer one line with the configuration in use: AL1, AL2, hysteresis (0.1 %LEL), warm-up time (s), and its source (copy A, copy B or defaults). |
 
 ## 11. Non-functional requirements
 
