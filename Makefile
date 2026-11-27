@@ -49,7 +49,7 @@ RAM_BUDGET   := 1228
 HEADERS      := $(shell find $(MODULE_DIRS) -name '*.h' 2>/dev/null)
 COVERAGE_DIR := $(BUILD)/coverage
 
-.PHONY: all test check lint coverage avr avr-bench avr-sim sim-test size trace clean
+.PHONY: all test check lint coverage avr avr-bench avr-sim sim-test size trace mutation clean
 
 all: test
 
@@ -147,6 +147,11 @@ trace:
 	$(PYTHON) tools/trace.py $(TRACE_FLAGS)
 
 check: test lint coverage avr avr-sim avr-bench size trace
+
+# Mutation testing with Mull (docs/05-verification-plan.md §5). Not part of `make check`:
+# it takes several minutes. `make mutation MODULES=app/detector` runs one module.
+mutation:
+	bash tools/mutation.sh $(MODULES)
 
 clean:
 	rm -rf $(BUILD)

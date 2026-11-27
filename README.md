@@ -304,6 +304,14 @@ sudo apt-get install -y build-essential gcc-avr avr-libc binutils-avr \
 pip install --user lizard
 ```
 
+Optional, for `make mutation` only: Mull 0.34.2 for LLVM 14 (it uses the
+`clang-14` above). Without root rights it can be unpacked in the home folder:
+
+```bash
+curl -sSLO https://github.com/mull-project/mull/releases/download/0.34.2/Mull-14-0.34.2-LLVM-14.0.0-ubuntu-amd64-22.04.deb
+mkdir -p ~/.local/opt/mull-14 && dpkg-deb -x Mull-14-0.34.2-LLVM-14.0.0-ubuntu-amd64-22.04.deb ~/.local/opt/mull-14
+```
+
 ### Build and check
 
 ```bash
@@ -323,6 +331,7 @@ Individual targets:
 | `make avr-bench` | Bench image `build/avr-bench/gasguard_bench.hex`: timing and stack statistics on the UART, faults injected on command (bench only, FMEA F49) |
 | `make size` | Checks flash and RAM against the budget of REQ-NFR-005 |
 | `make trace` | Regenerates `docs/traceability.md`; `--allow-gaps` until Day 5 |
+| `make mutation` | Mutation testing with Mull on the pure-logic modules (`MODULES=app/detector` for one); not part of `make check`, results in `docs/mutation-report.md` |
 | `make clean` | Removes `build/` |
 
 ### Flash the board
@@ -416,6 +425,7 @@ failure and task overruns.
 | Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.0 KB, 59 % of the budget) |
 | RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 702 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
 | Traceability | `trace.py` | Every requirement has code and a test (enforced on Day 5) |
+| Mutation score | `make mutation` | Reported, not yet a gate: 87 % over 831 mutants of the pure-logic modules (baseline of 2026-11-27, [`docs/mutation-report.md`](docs/mutation-report.md)) |
 
 Accepted deviations from the coding standard are listed in
 [`docs/04-coding-standard.md`](docs/04-coding-standard.md#5-deviations-register).
@@ -539,12 +549,13 @@ The full description (scope, decisions, controls, limits) is in
 
 | Document | Content |
 |---|---|
-| [Requirements](docs/01-requirements.md) | 46 requirements in 7 areas: function, alarm, safety, interface, configuration, log, non-functional |
+| [Requirements](docs/01-requirements.md) | 48 requirements in 7 areas: function, alarm, safety, interface, configuration, log, non-functional |
 | [Architecture](docs/02-architecture.md) | Layers, pin mapping, wiring, state machine, scheduler, memory budget, ADRs |
 | [Safety analysis](docs/03-safety-analysis.md) | FMEA with severity, occurrence, detection and residual risk |
 | [Coding standard](docs/04-coding-standard.md) | MISRA C:2012 subset, project rules R01–R20, tooling, deviations |
 | [Verification plan](docs/05-verification-plan.md) | Four verification levels, scenarios SC-01 to SC-16, bench procedure |
 | [Traceability](docs/traceability.md) | Generated matrix, requirement → code → test |
+| [Mutation report](docs/mutation-report.md) | Mutation score per module (Mull) and the triage of each surviving mutant |
 | [Test matrix](docs/test-matrix.md) | For each requirement, its positive, negative, false-positive, false-negative and limit tests, and the open findings |
 | [Hardware](docs/07-hardware.md) | Bill of materials with models and connections, supply, tools, bench safety notes |
 | [Test report](docs/test-report.md) | Hardware bench results, one section per session, with the steps still open |

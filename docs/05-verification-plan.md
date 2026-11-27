@@ -9,6 +9,8 @@
 | L3 Scenario | CI (PC) | Full detector fed with scripted ADC sequences (time-stepped simulation) | Unity + `hal/*/*_fake.c` |
 | L4 Hardware | Bench | Real board, potentiometer, then real gas (butane from an unlit lighter) | Manual, multimeter, event log |
 
+Mutation testing (§5) measures how well the L2 tests check the code they run.
+
 ## 2. Test naming and tracing
 
 - Test function name: `test_<module>_<behaviour>()`.
@@ -66,3 +68,33 @@
 8. Dump the log (`log` command) and attach it to the test report.
 
 Results are recorded in `docs/test-report.md` (date, firmware hash, pass/fail per step).
+
+## 5. Mutation testing
+
+Line coverage says which lines the tests run, not whether they check what those
+lines do. Mutation testing checks that: the tool changes the code one small step
+at a time (a "mutant": `>=` into `>`, `&&` into `||`, a call removed, a constant
+replaced) and runs the module's tests against each mutant. A mutant that makes a
+test fail is **killed**; one that **survives** is a change no test notices.
+
+- Tool: [Mull](https://github.com/mull-project/mull) 0.34.2 for LLVM 14 (the
+  clang of Ubuntu 22.04), with all its mutators (`cxx_all`).
+- Command: `make mutation` (all pure-logic modules of `tools/mutation.sh`), or
+  `make mutation MODULES=app/detector`. It runs in WSL, outside `make check`
+  (a few minutes), and writes `build/mutation/summary.txt` and one
+  `build/mutation/<module>/report.txt` per module.
+- Scope: the module's own unit test (`tests/<layer>/<module>/test_<module>.c`)
+  against the module's own source. A mutant killed only by another module's
+  test still counts as a survivor here: each module's tests must stand alone.
+  The board drivers (`hal/*/*_avr.c`) are out of scope: they do not run on the PC.
+- Triage of each survivor, in the same change set:
+  1. **Missing test**: write the test that kills it (TDD: red, then it passes
+     on the real code).
+  2. **Equivalent mutant**: the change cannot alter any behaviour (for
+     example a check made redundant by another one). Record it in
+     [`mutation-report.md`](mutation-report.md) with the reason.
+  3. **Accepted**: the behaviour is real but not worth a test (for example a
+     value written and then overwritten). Record it with the reason, as for
+     a deviation.
+- Score: killed / total, per module. It is reported, not yet a gate; the
+  baseline and the survivors are in [`mutation-report.md`](mutation-report.md).

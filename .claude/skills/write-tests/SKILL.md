@@ -39,7 +39,17 @@ description: Write Unity unit or scenario tests for a GasGuard module, derived f
    `tests/scenarios/` using the step helpers (`sim_step_ms()`, `sim_set_adc()`).
 5. Run `make test` and `make coverage`. Report coverage for the module; add
    tests for uncovered branches until ≥ 90 % lines.
-6. Report a **case matrix**: one row per requirement, one column per
+6. Run **mutation testing** on the module (`make mutation MODULES=<layer>/<module>`,
+   in WSL; `docs/05-verification-plan.md` §5). Read
+   `build/mutation/<module>/report.txt`. For each **surviving** mutant:
+   - write the test that kills it, if it shows a behaviour no test checks
+     (a limit, a saturation, a call whose effect is never asserted);
+   - or record it in `docs/mutation-report.md` as **equivalent** (the change
+     cannot alter any behaviour) or **accepted**, with a one-line reason.
+   Never write a test that only pins an implementation detail to kill a
+   mutant: the test must state a behaviour of a requirement. Report the
+   score before and after.
+7. Report a **case matrix**: one row per requirement, one column per
    category, each cell naming the test function(s), or "n/a: <reason>".
 
    | Requirement | Positive | Negative | False positive | False negative | Limits |
@@ -65,3 +75,9 @@ description: Write Unity unit or scenario tests for a GasGuard module, derived f
   test makes the next test fail for no visible reason.
 - An unreachable `default:` branch is not a reason to skip coverage. Reach it
   through a fake, or document it as a deviation; never loosen the assertion.
+- Mull needs one source file per compiler job, and the plugin must read the same
+  `mull.yml` at compile time as the runner; `tools/mutation.sh` does both. Run
+  it in WSL with `wsl -d Ubuntu -e bash -lc '...'`: without `-e`, WSL's default
+  shell expands `$VAR` before bash sees it.
+- A high line coverage with many survivors means tests that run code without
+  checking its result: look for missing assertions first.
