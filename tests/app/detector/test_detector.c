@@ -1066,6 +1066,57 @@ static void test_detector_warmup_more_rejects_null(void)
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, detector_warmup_more(&det_test_state, 104, NULL));
 }
 
+/* @verifies REQ-SAF-007 REQ-NFR-002 */
+static void test_detector_fault_code_is_none_after_init_and_rejects_null(void)
+{
+    detector_fault_code_t code = DET_FAULT_INPUT;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, detector_fault_code(&det_test_state, &code));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_NONE, code);
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, detector_fault_code(NULL, &code));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, detector_fault_code(&det_test_state, NULL));
+}
+
+/** @brief Gas level of the counting tests: between AL1 and AL2. */
+#define DET_TEST_GAS 150
+
+/* @verifies REQ-HMI-009 REQ-ALM-001 */
+static void test_detector_gas_seen_in_maintenance_does_not_count_after_it(void)
+{
+    /* Alarms are not counted in MAINTENANCE: when it ends with gas still there,
+     * ALARM_1 needs three fresh samples, as from any NORMAL sample. */
+    detector_input_t touch = input_with(0, true, false, DET_FAULT_NONE);
+    detector_input_t expire = input_with(DET_TEST_GAS, false, true, DET_FAULT_NONE);
+
+    finish_warmup();
+    TEST_ASSERT_EQUAL_INT(GG_OK, detector_step(&det_test_state, &touch));
+    TEST_ASSERT_EQUAL_INT(DET_STATE_MAINTENANCE, state_now());
+    step_n(DET_TEST_GAS, 5u);
+    TEST_ASSERT_EQUAL_INT(GG_OK, detector_step(&det_test_state, &expire));
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, state_now());
+    step_n(DET_TEST_GAS, DETECTOR_ENTER_SAMPLES - 1u);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, state_now());
+    step(DET_TEST_GAS);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_1, state_now());
+}
+
+/* @verifies REQ-SAF-007 REQ-ALM-001 */
+static void test_detector_samples_before_a_stuck_fault_do_not_count_after_it(void)
+{
+    /* Two samples above AL1, then a stuck FAULT that ends in clean air: the two
+     * samples are not consecutive with the next ones, so ALARM_1 needs three more. */
+    finish_warmup();
+    step_n(DET_TEST_GAS, DETECTOR_ENTER_SAMPLES - 1u);
+    step_all_stuck();
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, state_now());
+    step(0);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, state_now());
+    step_n(DET_TEST_GAS, DETECTOR_ENTER_SAMPLES - 1u);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, state_now());
+    step(DET_TEST_GAS);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_1, state_now());
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -1145,5 +1196,8 @@ int main(void)
     RUN_TEST(test_detector_warmup_more_only_between_al1_and_al2);
     RUN_TEST(test_detector_warmup_more_follows_the_configured_thresholds);
     RUN_TEST(test_detector_warmup_more_rejects_null);
+    RUN_TEST(test_detector_fault_code_is_none_after_init_and_rejects_null);
+    RUN_TEST(test_detector_gas_seen_in_maintenance_does_not_count_after_it);
+    RUN_TEST(test_detector_samples_before_a_stuck_fault_do_not_count_after_it);
     return UNITY_END();
 }

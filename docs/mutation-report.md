@@ -42,8 +42,16 @@ Each survivor is either killed by a new test, or recorded below as
 
 | Module | Location | Mutant | Decision | Reason or test |
 |---|---|---|---|---|
-| `app/detector` | `detector.c:48`, `:56`, `:64` | `< UINT8_MAX` into `<=` (counter saturation) | Missing test, to do | No test runs a counter to 255: with `<=` it wraps to 0. Harmless with today's state machine, but the saturation is a stated design rule |
+| `app/detector` | `detector.c:148`, `:323` | fault code at init, status of a NULL argument | Killed | `detector_fault_code_is_none_after_init_and_rejects_null` |
+| `app/detector` | `detector.c:98` | counters not cleared when MAINTENANCE ends | Killed | `detector_gas_seen_in_maintenance_does_not_count_after_it`: gas seen in MAINTENANCE gave ALARM_1 one sample after it (REQ-HMI-009: alarms are not counted in MAINTENANCE) |
+| `app/detector` | `detector.c:235` | counters not cleared when a stuck FAULT ends | Killed | `detector_samples_before_a_stuck_fault_do_not_count_after_it`: two samples before the FAULT and one after gave ALARM_1 |
+| `app/detector` | `detector.c:48`, `:56`, `:64` | `< UINT8_MAX` into `<=` (counter saturation) | Equivalent | With `<=` a counter wraps from 255 to 0, but each counter is read only in the state where it stops at 3 or 10, and is cleared before it is read again: no state change can follow. The saturation stays as a defensive rule; a test of it would only pin an implementation detail |
 | `app/detector` | `detector.c:127` | `al1 <= 0` into `al1 < 0` | Equivalent | `hysteresis >= 0` and `hysteresis < al1` already reject `al1 = 0`, so the first check never decides alone |
+| `app/detector` | `detector.c:41` | `below_clear` set to 42 when the counters are cleared | Equivalent | `below_clear` is read only in ALARM_1, which is entered with gas at or above AL1, and that sample clears it |
+| `app/detector` | `detector.c:123` | status initialised to 42 | Equivalent | Every branch sets the status before it is returned |
+| `app/detector` | `detector.c:149` | `state_before_fault` set to 42 at init | Equivalent | Written again by every entry into FAULT before it is read |
+| `app/detector` | `detector.c:150`, `:248` | a `bool` set to `false` replaced by `42` | Equivalent | Mull artefact (see `diag.c`) |
+| `app/detector` | `detector.c:151`, `:165`, `:297` | one `reset_counters()` call removed | Equivalent | The counters are cleared at init, by every WARMUP sample and at the end of the warm-up: any one of these calls alone leaves them at 0 on the way to NORMAL |
 | `services/diag` | `diag.c:118`, `:134` | window maximum set to 42 | Killed | `diag_sensor_stuck_near_zero_is_caught_after_ten_minutes`: a stuck value under 42 looked like a moving one |
 | `services/diag` | `diag.c:130` | window restart removed after a move | Killed | `diag_value_frozen_after_a_move_is_stuck_ten_minutes_after_the_move`: without it a sensor that moved once was never stuck again |
 | `services/diag` | `diag.c:147` | `raw > 1023` into `>=` | Killed | `diag_stuck_check_accepts_the_full_adc_scale` |
@@ -55,6 +63,13 @@ Each survivor is either killed by a new test, or recorded below as
 | `services/diag` | `diag.c:193` | `delta < 0` into `<=` | Equivalent | `-0` is 0 |
 | `services/diag` | `diag.c:197` | `<=` into `<` in the bandgap tolerance | Equivalent | `delta * 100` is a multiple of 100 and the limit is 2250, so equality never happens |
 
-After triage, `services/diag`: 83 % (4 of the 20 survivors killed, the other 16 equivalent).
+| `services/filter` | `filter.c:41` to `:45` | the clearing loops of `filter_init` changed (start, end, direction, value) | Equivalent | The sample and raw slots are only read once they have been written by a push: `count` and `raw_count` decide which slots are valid |
+| `services/filter` | `filter.c:65`, `:77` | `<` / `>` into `<=` / `>=` in `min_u16` / `max_u16` | Equivalent | When the two values are equal, both branches give the same value |
+| `services/filter` | `filter.c:135` | the ring index goes backwards (`+ 1` into `- 1`) | Equivalent | The ring is filled and emptied in the same order either way: the oldest slot is still the one overwritten, and the sum is the same |
+
+After triage:
+- `services/diag`: 83 % (4 of the 20 survivors killed, the other 16 equivalent).
+- `app/detector`: 92 % (4 of the 16 survivors killed, the other 12 equivalent).
+- `services/filter`: 81 % (all 13 survivors equivalent).
 
 The other survivors are still to triage (status on 2026-11-27).
