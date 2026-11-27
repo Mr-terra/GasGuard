@@ -29,7 +29,7 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 
 ## Day 4 — Integration and robustness
 - [x] `main.c` scheduler, watchdog kick policy, overrun + stack watermark — REQ-SAF-005..009 (stack painting and check: AVR code compiled, not yet measured on the board)
-- [x] `services/config` A/B + CRC-16, `services/eventlog` ring buffer, CLI `log` — REQ-CFG-*, REQ-LOG-* (`status` and `cfg` not done: not required by a REQ; planned)
+- [x] `services/config` A/B + CRC-16, `services/eventlog` ring buffer, CLI `log` — REQ-CFG-*, REQ-LOG-* (`status` came later with REQ-LOG-005, `cfg` after v1.0 with REQ-LOG-006)
 - [x] HMI: patterns, ack/reset, functional test, maintenance mode, LCD concentration — REQ-HMI-* (FMEA F36 accepted by the author)
 - [x] Scenario tests SC-11, SC-12, SC-14, SC-16 (SC-15 in unit tests)
 - [~] Bench test with potentiometer (simulation build), then real gas sensors: real sensors done on Day 5 (lighter gas, ALARM_1/ALARM_2, latch, silence, maintenance, functional test); the simulation build was never flashed
@@ -45,6 +45,17 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [x] Short section "How this project was built with Claude Code" (the `.claude/` setup as quality system)
 - [x] Tag `v1.0` (after the author validates Day 5): on `cc7e4f5`
 - [ ] **Learn:** full `explain-module` pass on `detector` and `diag` — mock interview
+
+## After v1.0 — bench feedback and test quality (2026-11-19 to 2026-11-27)
+Work decided by the author after the tag, from the bench sessions and the test
+review. Each item has its requirement, tests and documents.
+- [x] Warm-up extended once by 60 s when the gas is between AL1 and AL2 at its end, shown as `WARMUP +1 MIN`; no extension at AL2 or above (REQ-ALM-007, FMEA F04, F51); bench cases A to D passed
+- [x] Bandgap measured 2 s after the start and confirmed 1 s later: two bad values in a row are the fault (REQ-SAF-004, FMEA F43, F52); power-ons by the jack and by RESET passed
+- [x] Simulation potentiometer: two 330 Ω resistors and its own zero and gain, so the end stops read 0 and 100 %LEL (`docs/07-hardware.md`); `make check` builds the simulation image too
+- [x] Mutation testing with Mull (`make mutation`): twelve modules, timeout per mutant from the module's own run, bool and enum sanitizer; every survivor triaged in `docs/mutation-report.md` (91 % over 1548 mutants); run locally on each module changed, not in the CI
+- [x] `cfg` command: the configuration in use and its source, read only (REQ-LOG-006)
+- [x] INIT and SELF_TEST described as the boot sequence, not detector states (`docs/01` §3)
+- [ ] Bench: cold start with a cold MQ-5, bandgap on USB alone, brown-out fuse read, `cfg` on the board, and the open steps of `docs/test-report.md`
 
 ## Day 6 — On-board calibration (decided by the author on 2026-11-17)
 Calibrate the gas zero offsets on the board itself, with no PC, and warn when

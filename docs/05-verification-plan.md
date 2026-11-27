@@ -80,8 +80,8 @@ test fail is **killed**; one that **survives** is a change no test notices.
 
 - Tool: [Mull](https://github.com/mull-project/mull) 0.34.2 for LLVM 14 (the
   clang of Ubuntu 22.04), with all its mutators (`cxx_all`).
-- Command: `make mutation` (the eleven host-tested modules of
-  `tools/mutation.sh`, `app/firmware` included), or
+- Command: `make mutation` (the twelve host-tested modules of
+  `tools/mutation.sh`, `app/firmware` and `app/cli` included), or
   `make mutation MODULES=app/detector`. It runs in WSL, outside `make check`
   (about 7 minutes), and writes `build/mutation/summary.txt` and one
   `build/mutation/<module>/report.txt` per module.

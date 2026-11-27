@@ -22,6 +22,7 @@ multimeter or the serial monitor (tools in
 | Display time | Bench image: third number of the `BENCH` line, after state changes (alarm, FAULT blink); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
 | Overrun detection | With the end time fix (`day-5-fix-overrun`): no `OVERRUN` in normal running over one hour; a cycle made longer on purpose (bench image, `#o`) logs `OVERRUN`, and three in a row (`#f`) give `FAULT 3` | REQ-SAF-008 |
 | Bandgap on USB alone | Image with REQ-SAF-004 of 2026-11-27, the board on USB without the jack: `BANDGAP` about 268 at 2 s, then `FAULT 1` (the power-ons by the jack and by the reset button passed on 2026-11-27) | REQ-SAF-004, FMEA F43 |
+| `cfg` command | Image with REQ-LOG-006: `cfg` answers `CFG 100 250 20 120 2` on a board that never stored a configuration (the defaults, as the `CONFIG 2` entry of the log); `cfg2` and `cf` answer `ERR` | REQ-LOG-006 |
 | Brown-out level | The author reads the extended fuse (`avrdude ... -U efuse:r:-:h`): FMEA F13 says BOD 4.3 V, but the board ran at about 4.2 V on USB without a reset; the Uno default is 2.7 V | FMEA F13, F52 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
 | All channels stuck | One night with both sensors in clean air: any FAULT `6` (stuck) ends by itself when a channel moves; no restart needed | REQ-SAF-003, REQ-SAF-007 |

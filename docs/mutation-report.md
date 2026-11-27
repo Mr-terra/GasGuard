@@ -140,22 +140,33 @@ Each survivor is either killed by a new test, or recorded below as
 | `app/firmware` | `firmware.c:1135` | state on a `detector_state()` error replaced by 42 | Equivalent | `detector_state()` fails only on a NULL pointer, which a valid `fw` never gives |
 | `app/firmware` | `firmware.c:227` | `now < warmup_end` into `<=` for the stuck diagnostic | Accepted | The sample at the exact end of the warm-up is counted as warm-up: the 10-minute stuck window starts 100 ms later. No safety effect; the warm-up end itself is tested at its limit |
 
-After triage (second run, 2026-11-27, eleven modules):
+| `app/cli` | `cli.c:205`, `:206`, `:416`, `:423` | the status of `cli_poll()` changed | Killed | `cli_poll_reports_ok_when_idle_and_over_unwritten_slots`: no test checked the status of a poll, idle or over the unwritten slots of the ring |
+| `app/cli` | `cli.c:406` | `len < 16` into `<=` when a byte is stored | Killed | `cli_bytes_past_the_line_limit_never_run_a_command`: the 17th byte would overwrite `len`, so a stray 0xFF after 16 bytes set the length back to 0 and a `log` typed next ran |
+| `app/cli` | `cli.c:57`, `:85` | output buffer and digit loop `<` into `<=` | Equivalent | The longest line is 35 bytes of 40, and a 32-bit value has 10 digits: the loop ends on its other condition first |
+| `app/cli` | `cli.c:97` | output length set to 42 after a flush | Equivalent | The output buffer is local and not used after its flush |
+| `app/cli` | `cli.c:127` | code name lookup `<` into `<=` | Equivalent | `eventlog_read_slot()` returns only entries with a valid code, so the index is always in the table |
+| `app/cli` | `cli.c:237` | `i < len` into `<=` when a line is compared | Equivalent | The last check `i == len` refuses a line of another length, whatever the stale byte after it |
+| `app/cli` | `cli.c:252` | `value > 0` into `>=` | Equivalent | 0 prints as 0 either way |
+| `app/cli` | `cli.c:353`, `:354` | dump position set to 42 at init | Equivalent | Set by `start_dump()` before a dump reads it |
+| `app/firmware` | `firmware.c:816`, `:817` | the defaults set before the configuration is loaded | Equivalent | `config_load()` writes the configuration and its source before `cfg` can read them; the defaults only cover a boot that fails earlier |
+
+After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `cfg` command, REQ-LOG-006):
 
 | Module | Mutants | Score at baseline | Score now | Survivors left |
 |---|---|---|---|---|
 | `services/crc16` | 25 | 100 % | 100 % | 0 |
 | `app/channel_select` | 20 | 85 % | 95 % | 1 equivalent |
+| `app/cli` | 189 | 93 % (first run) | 95 % | 8 equivalent |
 | `services/scheduler` | 79 | 84 % | 94 % | 4 equivalent |
 | `app/detector` | 158 | 89 % | 93 % | 11 equivalent |
 | `app/hmi` | 140 | 85 % | 92 % | 10 equivalent |
 | `services/calib` | 46 | 89 % | 91 % | 4 equivalent |
-| `app/firmware` | 518 | 79 % (first run) | 90 % | 48 equivalent, 1 accepted |
+| `app/firmware` | 528 | 79 % (first run) | 90 % | 49 equivalent, 1 accepted |
 | `services/eventlog` | 97 | 90 % | 90 % | 9 equivalent |
 | `services/config` | 98 | 87 % | 89 % | 10 equivalent |
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
-| **Total** | **1349** | | **91 %** | **121 equivalent, 1 accepted** |
+| **Total** | **1548** | | **91 %** | **130 equivalent, 1 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus

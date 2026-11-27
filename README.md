@@ -74,7 +74,7 @@ process is the point:
 | Interface | LCD: state text (MAINT, TEST, `WARMUP +1 MIN` during the warm-up extension), backlight colour per state, amber blink in FAULT, concentration on line 2, rows filled with spaces (REQ-HMI-001, REQ-HMI-002) |
 | Interface | Maintenance mode from NORMAL by a 3 s touch (refused while the gas is at or above 8.0 %LEL, the ALARM_1 clear level), relay held, alarms not output, automatic exit after 10 minutes (REQ-HMI-008..010, FMEA F36) |
 | Interface | Gas test record: at the end of MAINTENANCE, the highest reading of each sensor is logged as `PEAK <channel> <peak in 0.1 %LEL>` (REQ-LOG-001) |
-| Interface | UART command line: `log` dumps the event log, one line per poll for the 64-byte transmit buffer (REQ-LOG-004); `status` prints the state, the concentration and the raw inputs in one line (REQ-LOG-005); `cfg` planned |
+| Interface | UART command line: `log` dumps the event log, one line per poll for the 64-byte transmit buffer (REQ-LOG-004); `status` prints the state, the concentration and the raw inputs in one line (REQ-LOG-005); `cfg` prints the configuration in use and its source, read only (REQ-LOG-006) |
 | Simulation | Potentiometer replaces the MQ-5 channel for bench tests (`GG_SIM_POT` build) |
 
 Requirement-level coverage is tracked in
@@ -189,6 +189,23 @@ STATUS 1 64 135 30 512 1
 
 Sent during a `log` dump, the answer can be lost (transmit buffer full): send
 `status` again after `END`.
+
+### Configuration command
+
+Send `cfg` (with a newline). The answer is one line with the configuration in
+use (REQ-LOG-006):
+
+```
+CFG <AL1> <AL2> <hysteresis> <warm-up s> <source>
+CFG 100 250 20 120 2
+```
+
+- `AL1`, `AL2`, `hysteresis`: in 0.1 %LEL (100 is 10 %LEL).
+- `warm-up s`: the warm-up time in seconds.
+- `source`: 0 copy A, 1 copy B (copy A was damaged), 2 the compiled-in
+  defaults (no valid copy), as in the `CONFIG` entries of the log.
+
+The command only reads: the configuration cannot be changed from the PC.
 
 ### Periodic gas test
 
@@ -335,7 +352,7 @@ Individual targets:
 | `make avr-bench` | Bench image `build/avr-bench/gasguard_bench.hex`: timing and stack statistics on the UART, faults injected on command (bench only, FMEA F49) |
 | `make size` | Checks flash and RAM against the budget of REQ-NFR-005 |
 | `make trace` | Regenerates `docs/traceability.md`; `--allow-gaps` until Day 5 |
-| `make mutation` | Mutation testing with Mull on the eleven host-tested modules, `app/firmware` included (`MODULES=app/detector` for one; about 7 min); not part of `make check`, results in `docs/mutation-report.md` |
+| `make mutation` | Mutation testing with Mull on the twelve host-tested modules, `app/firmware` and `app/cli` included (`MODULES=app/detector` for one; about 7 min); not part of `make check`, results in `docs/mutation-report.md` |
 | `make clean` | Removes `build/` |
 
 ### Flash the board
@@ -426,10 +443,10 @@ failure and task overruns.
 | Compiler | REQ-NFR-003 | Zero warnings with `-Wall -Wextra -Werror` and the extra flags of the standard |
 | Static analysis | Coding standard §6 | Zero findings outside the register of deviations |
 | Unit test coverage | REQ-NFR-004 | At least 90 % of lines in `app/` and `services/`; `make coverage` fails below |
-| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.0 KB, 59 % of the budget) |
-| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 702 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
+| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.4 KB, 60 % of the budget) |
+| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 731 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
 | Traceability | `trace.py` | Every requirement has code and a test (enforced on Day 5) |
-| Mutation score | `make mutation` | Run locally on each module whose code changes, before the commit; every survivor is triaged. Not in the CI (the tests that kill the mutants run there). Now 91 % over 1349 mutants of eleven modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
+| Mutation score | `make mutation` | Run locally on each module whose code changes, before the commit; every survivor is triaged. Not in the CI (the tests that kill the mutants run there). Now 91 % over 1548 mutants of twelve modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
 
 Accepted deviations from the coding standard are listed in
 [`docs/04-coding-standard.md`](docs/04-coding-standard.md#5-deviations-register).
@@ -473,7 +490,8 @@ Accepted deviations from the coding standard are listed in
   AL2 (REQ-ALM-007).
 - Bandgap measured 2 s after the start and confirmed 1 s later (REQ-SAF-004).
 - Simulation potentiometer reading 0 to 100 %LEL between its end stops.
-- Mutation testing with Mull on eleven modules, every survivor triaged.
+- Mutation testing with Mull on twelve modules, every survivor triaged.
+- `cfg` command: the configuration in use and its source, read only (REQ-LOG-006).
 
 **Day 6 (planned)**: zero offsets calibrated on the board itself, stored in the
 configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN.md)).
@@ -535,8 +553,8 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
   asks. The zero offsets are bench values (MQ-5 111, MQ-2 35, lowest clean air over 2.5 days) and the
   span is one LSB per 0.1 %LEL, not checked with a reference gas (FMEA F05, F45).
 - **Relay pull-down at reset** (FMEA F21) is proposed in docs/02, not yet fitted.
-- **The `cfg` command** of the UART interface is not implemented; `log` and
-  `status` are (REQ-LOG-004, REQ-LOG-005).
+- **The configuration cannot be changed in the field.** `cfg` only shows it
+  (REQ-LOG-006); no command writes it, so a new threshold needs a new image.
 
 ## How this project was built
 
@@ -570,7 +588,7 @@ The full description (scope, decisions, controls, limits) is in
 
 | Document | Content |
 |---|---|
-| [Requirements](docs/01-requirements.md) | 48 requirements in 7 areas: function, alarm, safety, interface, configuration, log, non-functional |
+| [Requirements](docs/01-requirements.md) | 49 requirements in 7 areas: function, alarm, safety, interface, configuration, log, non-functional |
 | [Architecture](docs/02-architecture.md) | Layers, pin mapping, wiring, state machine, scheduler, memory budget, ADRs |
 | [Safety analysis](docs/03-safety-analysis.md) | FMEA with severity, occurrence, detection and residual risk |
 | [Coding standard](docs/04-coding-standard.md) | MISRA C:2012 subset, project rules R01–R20, tooling, deviations |
