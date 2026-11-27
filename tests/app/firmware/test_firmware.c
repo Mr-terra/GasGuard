@@ -2184,6 +2184,37 @@ static void test_firmware_bandgap_timing_holds_across_the_timer_wrap(void)
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
 }
 
+/** @brief Potentiometer at its left end stop on the bench, with its two 330 ohm resistors (docs/07-hardware.md). */
+#define SIM_POT_LEFT_RAW 36u
+/** @brief Potentiometer at its right end stop on the bench, with its two 330 ohm resistors. */
+#define SIM_POT_RIGHT_RAW 986u
+/** @brief Highest reading accepted at the right end stop: 100 %LEL plus one raw step (about 0.1 %LEL). */
+#define SIM_POT_RIGHT_MAX 1012
+
+/* @verifies REQ-FUN-003 */
+static void test_firmware_sim_potentiometer_end_stops_read_0_and_100_percent(void)
+{
+#ifndef GG_SIM_POT
+    TEST_IGNORE_MESSAGE("simulation build only: the potentiometer replaces the MQ-5");
+#else
+    /* Bench comfort: the left end stop reads 0 %LEL (clean air), the right one
+     * 100 %LEL. Both stay inside the valid range, so no channel fault. */
+    gg_conc_t conc;
+
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, CLEAN_RAW));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, SIM_POT_LEFT_RAW));
+    fw_ticks(20u, false, false);
+    TEST_ASSERT_EQUAL_INT(0, firmware_concentration(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, SIM_POT_RIGHT_RAW));
+    fw_ticks(20u, false, false);
+    conc = firmware_concentration(&fw);
+    TEST_ASSERT_TRUE(conc >= 1000);
+    TEST_ASSERT_TRUE(conc <= SIM_POT_RIGHT_MAX);
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CHANNEL_FAULT, ANY_ARG));
+#endif
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -2294,5 +2325,6 @@ int main(void)
     RUN_TEST(test_firmware_failed_bandgap_read_then_out_of_tolerance_is_a_fault);
     RUN_TEST(test_firmware_out_of_tolerance_then_failed_bandgap_read_is_a_fault);
     RUN_TEST(test_firmware_bandgap_timing_holds_across_the_timer_wrap);
+    RUN_TEST(test_firmware_sim_potentiometer_end_stops_read_0_and_100_percent);
     return UNITY_END();
 }
