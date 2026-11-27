@@ -15,6 +15,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 /* DEV-03: Unity hooks, called by the framework; MISRA 8.6 and unusedFunction do not apply. */
 // cppcheck-suppress misra-c2012-8.6
@@ -138,10 +139,19 @@ static void set_gas_level(uint16_t level)
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, (uint16_t)(level + FIRMWARE_ZERO_RAW_MQ2)));
 }
 
-/** @brief Boot with no stored configuration, so the defaults are used. */
+/** @brief Byte written over the whole firmware state before each boot. */
+#define FW_GARBAGE 0xA5
+
+/**
+ * @brief Boot with no stored configuration, so the defaults are used.
+ *
+ * The firmware state is first filled with a garbage pattern: firmware_boot()
+ * must set every field it reads later, whatever the memory held before.
+ */
 static void boot_defaults(void)
 {
     now_test = 0u;
+    (void)memset(&fw, FW_GARBAGE, sizeof(fw));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_stack_paint());
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_boot(&fw, HAL_RESET_POWER_ON, 0u));
 }
@@ -185,6 +195,47 @@ static uint8_t count_entries(eventlog_code_t code, uint16_t arg)
         }
     }
     return count;
+}
+
+/**
+ * @brief Check that no log entry is stamped after the given time (REQ-LOG-002).
+ *
+ * The uptime is in seconds: an entry written at now_ms reads at most now_ms / 1000.
+ */
+static void assert_uptimes_not_after(uint32_t now_ms)
+{
+    eventlog_entry_t entry;
+    uint8_t slot;
+
+    for (slot = 0u; slot < EVENTLOG_ENTRIES; slot++) {
+        if (eventlog_read_slot(slot, &entry) == GG_OK) {
+            TEST_ASSERT_LESS_OR_EQUAL_UINT32(now_ms / FIRMWARE_MS_PER_S, entry.uptime_s);
+        }
+    }
+}
+
+/** @brief Uptime of the first log entry with this code; UINT32_MAX when there is none. */
+static uint32_t uptime_of(eventlog_code_t code)
+{
+    eventlog_entry_t entry;
+    uint8_t slot;
+    uint32_t uptime = UINT32_MAX;
+
+    for (slot = 0u; (slot < EVENTLOG_ENTRIES) && (uptime == UINT32_MAX); slot++) {
+        if ((eventlog_read_slot(slot, &entry) == GG_OK) && (entry.code == code)) {
+            uptime = entry.uptime_s;
+        }
+    }
+    return uptime;
+}
+
+/** @brief Fault code of the detector now. */
+static detector_fault_code_t fault_code_now(void)
+{
+    detector_fault_code_t code = DET_FAULT_NONE;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, detector_fault_code(&fw.det, &code));
+    return code;
 }
 
 /** @brief Boot, then run past the 120 s warm-up on clean air: the detector is in NORMAL. */
@@ -250,6 +301,7 @@ static void test_firmware_alarm_1_after_warmup_and_three_samples(void)
     TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_1, firmware_state(&fw));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_MODE_CHANGE, entry.code);
+    TEST_ASSERT_EQUAL_UINT32(190u, entry.uptime_s);
 }
 
 /* @verifies REQ-FUN-006 */
@@ -471,9 +523,10 @@ static void test_firmware_overrun_is_written_to_the_event_log(void)
     eventlog_entry_t entry;
 
     boot_defaults();
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_timing(&fw, true, false, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_timing(&fw, true, false, 4500u));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_OVERRUN, entry.code);
+    TEST_ASSERT_EQUAL_UINT32(4u, entry.uptime_s);
 }
 
 /* @verifies REQ-SAF-008 */
@@ -483,6 +536,7 @@ static void test_firmware_three_overruns_latch_fault(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_timing(&fw, true, true, now_test));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_TIMING, fault_code_now());
 }
 
 /* @verifies REQ-SAF-009 */
@@ -498,6 +552,7 @@ static void test_firmware_stack_below_64_bytes_latches_fault(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_STACK, fault_code_now());
 }
 
 /* @verifies REQ-NFR-002 */
@@ -653,6 +708,7 @@ static void test_firmware_stuck_fault_episode_is_logged(void)
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_FAULT, (uint16_t)DET_FAULT_STUCK));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MODE_CHANGE, (uint16_t)DET_STATE_FAULT));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CHANNEL_RECOVERED, (uint16_t)FIRMWARE_CHANNEL_MQ2));
+    assert_uptimes_not_after(now_test);
 }
 
 /* @verifies REQ-SAF-003 REQ-SAF-007 */
@@ -720,6 +776,7 @@ static void test_firmware_bandgap_out_of_tolerance_logs_its_raw_value_once(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_BANDGAP, entry.code);
     TEST_ASSERT_EQUAL_UINT16(150u, entry.arg);
+    TEST_ASSERT_EQUAL_UINT32(FIRMWARE_BANDGAP_FIRST_MS / FIRMWARE_MS_PER_S, entry.uptime_s);
     /* Still out of tolerance at the confirmation and at the next measurement: no second entry (REQ-LOG-003). */
     at_ms += FIRMWARE_BANDGAP_CONFIRM_MS;
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, at_ms));
@@ -991,7 +1048,10 @@ static void test_firmware_alarm_2_buzzer_beeps_four_times_a_second_at_the_output
     TEST_ASSERT_EQUAL_UINT8(4u, edges);
 }
 
-/* @verifies REQ-SAF-002 */
+/** @brief Time of the first sample of the channel fault test, inside the warm-up. */
+#define CHANNEL_FAULT_AT_MS 50000u
+
+/* @verifies REQ-SAF-002 REQ-LOG-002 */
 static void test_firmware_channel_fault_is_logged_once(void)
 {
     uint8_t i;
@@ -1002,11 +1062,12 @@ static void test_firmware_channel_fault_is_logged_once(void)
     /* MQ-5 open circuit: the range fault is set after 5 samples, and is logged once. */
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, 0u));
     for (i = 0u; i < 8u; i++) {
-        TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, (uint32_t)i * FIRMWARE_OUTPUT_PERIOD_MS));
+        TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, CHANNEL_FAULT_AT_MS + ((uint32_t)i * FIRMWARE_OUTPUT_PERIOD_MS)));
     }
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_CHANNEL_FAULT, entry.code);
     TEST_ASSERT_EQUAL_UINT16(0u, entry.arg);
+    TEST_ASSERT_EQUAL_UINT32(CHANNEL_FAULT_AT_MS / FIRMWARE_MS_PER_S, entry.uptime_s);
     TEST_ASSERT_EQUAL_INT(GG_ERR_CRC, eventlog_read_slot(3u, &entry));
 }
 
@@ -1018,9 +1079,10 @@ static void test_firmware_missing_display_is_logged(void)
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_display(&fw, true, 0u));
     TEST_ASSERT_EQUAL_INT(GG_ERR_CRC, eventlog_read_slot(2u, &entry));
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_display(&fw, false, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_report_display(&fw, false, 3000u));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_DISPLAY_FAULT, entry.code);
+    TEST_ASSERT_EQUAL_UINT32(3u, entry.uptime_s);
 }
 
 /* @verifies REQ-SAF-002 */
@@ -1045,6 +1107,7 @@ static void test_firmware_channel_recovery_is_logged(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(3u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_CHANNEL_RECOVERED, entry.code);
     TEST_ASSERT_EQUAL_UINT16(0u, entry.arg);
+    assert_uptimes_not_after((i - 1u) * TICK_MS);
 }
 
 /** @brief Steps of the main loop in the 10 minutes of MAINTENANCE. */
@@ -1094,6 +1157,8 @@ static void test_firmware_each_maintenance_starts_a_new_peak(void)
     maintenance_with_gas(CLEAN_RAW, MQ2_ALARM_1_RAW);
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, (uint16_t)mq5_level_of(MQ5_ALARM_1_RAW))));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ2, ALARM_1_RAW)));
+    /* The MQ-5 saw only clean air in the second test: its new peak starts from 0. */
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, 0u)));
     TEST_ASSERT_EQUAL_UINT8(4u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
 }
 
@@ -1115,8 +1180,10 @@ static void test_firmware_peaks_are_logged_one_per_sample_after_the_mode_change(
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
+    TEST_ASSERT_EQUAL_UINT32((now_test - TICK_MS) / FIRMWARE_MS_PER_S, uptime_of(EVENTLOG_MAINT_PEAK));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_UINT8(2u, count_entries(EVENTLOG_MAINT_PEAK, ANY_ARG));
+    assert_uptimes_not_after(now_test);
 }
 
 /* @verifies REQ-LOG-001 REQ-SAF-007 */
@@ -2257,6 +2324,7 @@ static void test_firmware_bandgap_timing_holds_across_the_timer_wrap(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, at_ms));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&fw, at_ms));
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_INPUT, fault_code_now());
 }
 
 /** @brief Potentiometer at its left end stop on the bench, with its two 330 ohm resistors (docs/07-hardware.md). */
@@ -2290,6 +2358,163 @@ static void test_firmware_sim_potentiometer_end_stops_read_0_and_100_percent(voi
     TEST_ASSERT_LESS_OR_EQUAL_INT16(SIM_POT_RIGHT_MAX, conc);
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CHANNEL_FAULT, ANY_ARG));
 #endif
+}
+
+/** @brief Steps of the main loop for the filtered reading to settle on a new level. */
+#define HYST_SETTLE_TICKS 30u
+
+/* @verifies REQ-ALM-005 REQ-CFG-003 */
+static void test_firmware_alarm_1_clears_with_the_hysteresis_of_the_configuration(void)
+{
+    /* Default AL1 10 %LEL and hysteresis 2 %LEL: ALARM_1 holds at 8.0 %LEL and
+     * clears below it. The MQ-2 alone carries the gas, so the level is exact.
+     * Each level is held for HYST_SETTLE_TICKS: the moving average then reads it. */
+    uint32_t clear_level = (uint32_t)CONFIG_AL1_DEFAULT;
+    uint32_t below_level;
+
+    clear_level -= (uint32_t)CONFIG_HYSTERESIS_DEFAULT;
+    below_level = clear_level - 1u;
+    boot_and_reach_normal();
+    set_mq2_level_only(ALARM_1_RAW);
+    fw_ticks(HYST_SETTLE_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_1, firmware_state(&fw));
+    set_mq2_level_only((uint16_t)clear_level);
+    fw_ticks(HYST_SETTLE_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)clear_level, firmware_concentration(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_STATE_ALARM_1, firmware_state(&fw));
+    set_mq2_level_only((uint16_t)below_level);
+    fw_ticks(HYST_SETTLE_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+}
+
+/** @brief Read the two bytes of the start counter: the count and its complement. */
+static void read_start_count(uint8_t *count, uint8_t *check)
+{
+    uint8_t bytes[2] = { 0u, 0u };
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_eeprom_read(FIRMWARE_ADDR_START_COUNT, bytes, 2u));
+    *count = bytes[0];
+    *check = bytes[1];
+}
+
+/* @verifies REQ-ALM-006 REQ-SAF-011 */
+static void test_firmware_warmup_and_start_count_clear_hold_across_the_timer_wrap(void)
+{
+    /* A start 2.5 s before the 32-bit counter wraps: the warm-up still lasts 120 s,
+     * and the start counter is cleared 60 s after it, stored with its complement. */
+    uint8_t count = 0u;
+    uint8_t check = 0u;
+    uint32_t clear_at;
+
+    (void)memset(&fw, FW_GARBAGE, sizeof(fw));
+    now_test = BANDGAP_WRAP_START_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_stack_paint());
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_boot(&fw, HAL_RESET_POWER_ON, now_test));
+    set_gas_raw(CLEAN_RAW);
+    fw_ticks(WARMUP_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+
+    clear_at = BANDGAP_WRAP_START_MS;
+    clear_at += START_CLEAR_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, clear_at - 1u));
+    read_start_count(&count, &check);
+    TEST_ASSERT_EQUAL_UINT8(1u, count);
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, clear_at));
+    read_start_count(&count, &check);
+    TEST_ASSERT_EQUAL_UINT8(0u, count);
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, check);
+}
+
+/* @verifies REQ-SAF-002 REQ-SAF-007 */
+static void test_firmware_reading_at_the_open_circuit_limit_is_never_used(void)
+{
+    /* DIAG_OPEN_MAX is still the open-circuit rail: with both channels there, no
+     * channel is valid, so the FAULT comes at the first sample, not after the
+     * DIAG_RANGE_SAMPLES of the range diagnostic. */
+    boot_and_reach_normal();
+    set_gas_raw(DIAG_OPEN_MAX);
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_INPUT, fault_code_now());
+}
+
+/* @verifies REQ-HMI-006 */
+static void test_firmware_functional_test_ends_exactly_six_seconds_after_it_starts(void)
+{
+    uint32_t guard = 0u;
+    uint32_t started_ms;
+
+    boot_and_reach_normal();
+    while (!firmware_test_running(&fw) && (guard < HOLD_LONG_TICKS)) {
+        fw_tick(true, false);
+        guard++;
+    }
+    TEST_ASSERT_TRUE(firmware_test_running(&fw));
+    started_ms = now_test - TICK_MS;   /* The step that took the long press. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_inputs(&fw, started_ms + HMI_TEST_TOTAL_MS - 1u, false, false));
+    TEST_ASSERT_TRUE(firmware_test_running(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_inputs(&fw, started_ms + HMI_TEST_TOTAL_MS, false, false));
+    TEST_ASSERT_FALSE(firmware_test_running(&fw));
+}
+
+/* @verifies REQ-LOG-001 REQ-SAF-001 */
+static void test_firmware_high_maintenance_peak_changes_nothing_but_its_log_entry(void)
+{
+    /* A gas test above 25.6 %LEL on the MQ-5: its peak needs the high byte of a
+     * 16-bit value. Queuing it at the end of MAINTENANCE must touch only the peak
+     * copy: no functional test starts, and the relay stays energised. */
+    uint32_t i;
+
+    boot_and_reach_normal();
+    maintenance_with_gas(MQ5_ALARM_2_RAW, CLEAN_RAW);
+    TEST_ASSERT_FALSE(firmware_test_running(&fw));
+    for (i = 0u; i < 60u; i++) {
+        fw_tick(false, false);
+        TEST_ASSERT_TRUE(hal_gpio_fake_level(HAL_GPIO_PIN_RELAY));
+    }
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_MAINT_PEAK, peak_arg(FIRMWARE_CHANNEL_MQ5, (uint16_t)mq5_level_of(MQ5_ALARM_2_RAW))));
+}
+
+/* @verifies REQ-LOG-005 */
+static void test_firmware_status_before_the_first_sample_reports_zeros(void)
+{
+    cli_status_t snap;
+
+    boot_defaults();
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_status(&fw, &snap));
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)DET_STATE_WARMUP, snap.state);
+    TEST_ASSERT_EQUAL_INT(0, snap.conc);
+    TEST_ASSERT_EQUAL_UINT16(0u, snap.raw_mq5);
+    TEST_ASSERT_EQUAL_UINT16(0u, snap.raw_mq2);
+    TEST_ASSERT_EQUAL_UINT16(0u, snap.raw_temp);
+    TEST_ASSERT_FALSE(snap.temp_valid);
+}
+
+/* @verifies REQ-LOG-005 */
+static void test_firmware_status_reports_the_concentration_and_zero_for_a_failed_read(void)
+{
+    cli_status_t snap;
+
+    boot_and_reach_normal();
+    set_mq2_level_only(ALARM_1_RAW);
+    fw_ticks(HYST_SETTLE_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_fail_channel(FIRMWARE_ADC_MQ5, true));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_fail_channel(FIRMWARE_ADC_MQ5, false));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_status(&fw, &snap));
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)ALARM_1_RAW, snap.conc);
+    TEST_ASSERT_EQUAL_UINT16(0u, snap.raw_mq5);
+}
+
+/* @verifies REQ-NFR-002 */
+static void test_firmware_getters_give_the_safe_value_for_null(void)
+{
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(NULL));
+    TEST_ASSERT_EQUAL_INT(0, firmware_concentration(NULL));
+    TEST_ASSERT_FALSE(firmware_warmup_extended(NULL));
+    TEST_ASSERT_FALSE(firmware_test_running(NULL));
 }
 
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
@@ -2403,5 +2628,13 @@ int main(void)
     RUN_TEST(test_firmware_out_of_tolerance_then_failed_bandgap_read_is_a_fault);
     RUN_TEST(test_firmware_bandgap_timing_holds_across_the_timer_wrap);
     RUN_TEST(test_firmware_sim_potentiometer_end_stops_read_0_and_100_percent);
+    RUN_TEST(test_firmware_alarm_1_clears_with_the_hysteresis_of_the_configuration);
+    RUN_TEST(test_firmware_warmup_and_start_count_clear_hold_across_the_timer_wrap);
+    RUN_TEST(test_firmware_reading_at_the_open_circuit_limit_is_never_used);
+    RUN_TEST(test_firmware_functional_test_ends_exactly_six_seconds_after_it_starts);
+    RUN_TEST(test_firmware_high_maintenance_peak_changes_nothing_but_its_log_entry);
+    RUN_TEST(test_firmware_status_before_the_first_sample_reports_zeros);
+    RUN_TEST(test_firmware_status_reports_the_concentration_and_zero_for_a_failed_read);
+    RUN_TEST(test_firmware_getters_give_the_safe_value_for_null);
     return UNITY_END();
 }
