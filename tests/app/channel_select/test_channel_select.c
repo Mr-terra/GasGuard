@@ -153,6 +153,23 @@ static void test_channel_select_rejected_call_leaves_the_outputs_unchanged(void)
     TEST_ASSERT_FALSE(any);
 }
 
+/* @verifies REQ-FUN-005 */
+static void test_channel_select_reads_only_the_channels_counted(void)
+{
+    /* The arrays are longer than the count: the slot after the last channel holds a
+     * high, valid value that must not be taken (no read past the channels given). */
+    const gg_conc_t concs[3] = {100, 200, 900};
+    const bool valid[3] = {true, true, true};
+    gg_conc_t max = 0;
+    bool any = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, channel_select_max(concs, valid, 2u, &max, &any));
+    TEST_ASSERT_EQUAL_INT(200, max);
+    TEST_ASSERT_TRUE(any);
+    TEST_ASSERT_EQUAL_INT(GG_OK, channel_select_max(concs, valid, 1u, &max, &any));
+    TEST_ASSERT_EQUAL_INT(100, max);
+}
+
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
 {
@@ -167,5 +184,6 @@ int main(void)
     RUN_TEST(test_channel_select_equal_readings_and_one_channel);
     RUN_TEST(test_channel_select_largest_value_is_kept_whole);
     RUN_TEST(test_channel_select_rejected_call_leaves_the_outputs_unchanged);
+    RUN_TEST(test_channel_select_reads_only_the_channels_counted);
     return UNITY_END();
 }

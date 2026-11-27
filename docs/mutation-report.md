@@ -66,10 +66,17 @@ Each survivor is either killed by a new test, or recorded below as
 | `services/filter` | `filter.c:41` to `:45` | the clearing loops of `filter_init` changed (start, end, direction, value) | Equivalent | The sample and raw slots are only read once they have been written by a push: `count` and `raw_count` decide which slots are valid |
 | `services/filter` | `filter.c:65`, `:77` | `<` / `>` into `<=` / `>=` in `min_u16` / `max_u16` | Equivalent | When the two values are equal, both branches give the same value |
 | `services/filter` | `filter.c:135` | the ring index goes backwards (`+ 1` into `- 1`) | Equivalent | The ring is filled and emptied in the same order either way: the oldest slot is still the one overwritten, and the sum is the same |
+| `app/channel_select` | `channel_select.c:36` | `i < count` into `<=` (one slot past the channels) | Killed | `channel_select_reads_only_the_channels_counted` |
+| `app/channel_select` | `channel_select.c:28` | `any` initialised to 42 | Equivalent | Mull artefact (a `bool`) |
+| `app/channel_select` | `channel_select.c:37` | `>` into `>=` | Equivalent | An equal value replaces the maximum by the same value |
+| `services/calib` | `calib.c:71` | `raw > 1023` into `>=` in the temperature correction | Killed | `calib_temperature_correction_accepts_the_full_scale_raw` |
+| `services/calib` | `calib.c:50`, `:55`, `:79`, `:82` | a limit moved by one (zero, saturation, clamps) | Equivalent | At the equal value both branches give the same result: 0 above the zero is 0, and a clamp to a value it already has changes nothing |
 
 After triage:
 - `services/diag`: 83 % (4 of the 20 survivors killed, the other 16 equivalent).
 - `app/detector`: 92 % (4 of the 16 survivors killed, the other 12 equivalent).
 - `services/filter`: 81 % (all 13 survivors equivalent).
+- `app/channel_select`: 90 % (1 of the 3 survivors killed, the other 2 equivalent).
+- `services/calib`: 91 % (1 of the 5 survivors killed, the other 4 equivalent).
 
 The other survivors are still to triage (status on 2026-11-27).

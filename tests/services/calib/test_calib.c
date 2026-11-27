@@ -271,6 +271,17 @@ static void test_calib_temperature_correction_stops_exactly_at_the_adc_ends(void
     TEST_ASSERT_EQUAL_UINT16(0u, corrected);
 }
 
+/* @verifies REQ-FUN-004 */
+static void test_calib_temperature_correction_accepts_the_full_scale_raw(void)
+{
+    /* Limit of the input: 1023 is a valid raw value (1024 is rejected, see above). */
+    calib_reading_t reading = {HAL_ADC_RAW_MAX, 500u, false};
+    uint16_t corrected = 7u;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, calib_temp_correct(&calib_test_state, &reading, &corrected));
+    TEST_ASSERT_EQUAL_UINT16(HAL_ADC_RAW_MAX, corrected);
+}
+
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
 {
@@ -296,5 +307,6 @@ int main(void)
     RUN_TEST(test_calib_zero_coefficient_never_moves_the_gas_reading);
     RUN_TEST(test_calib_temperature_correction_rejects_out_of_range_raw);
     RUN_TEST(test_calib_temperature_correction_stops_exactly_at_the_adc_ends);
+    RUN_TEST(test_calib_temperature_correction_accepts_the_full_scale_raw);
     return UNITY_END();
 }
