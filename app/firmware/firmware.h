@@ -110,8 +110,14 @@
 /** @brief Maintenance mode ends by itself after this time, in milliseconds (REQ-HMI-010). */
 #define FIRMWARE_MAINT_MAX_MS 600000u
 
-/** @brief Bandgap measurement period, in milliseconds: at start-up and every 60 s (REQ-SAF-004). */
+/** @brief Bandgap measurement period, in milliseconds: every 60 s after the first one (REQ-SAF-004). */
 #define FIRMWARE_BANDGAP_PERIOD_MS 60000u
+
+/** @brief First bandgap measurement after the start, in milliseconds: the supply settles after it is plugged (REQ-SAF-004). */
+#define FIRMWARE_BANDGAP_FIRST_MS 2000u
+
+/** @brief Delay before a bad bandgap measurement is measured again, in milliseconds (REQ-SAF-004). */
+#define FIRMWARE_BANDGAP_CONFIRM_MS 1000u
 
 /**
  * @brief Output period (relay and buzzer), in milliseconds. A 4 Hz buzzer has a 250 ms period:

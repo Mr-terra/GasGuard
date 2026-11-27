@@ -604,14 +604,22 @@ static void test_firmware_stuck_channel_with_the_other_open_latches_the_fault(vo
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
 }
 
+/** @brief Loop passes in the 1 s between a bad bandgap measurement and its confirmation. */
+#define BANDGAP_CONFIRM_TICKS 10u
+
 /* @verifies REQ-SAF-004 */
 static void test_firmware_bandgap_out_of_tolerance_raises_fault(void)
 {
     boot_and_reach_normal();
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
-    /* The next measurement is due 60 s later. */
+    /* The next measurement is due 60 s later; it is out of tolerance, but not yet confirmed. */
     fw_ticks(600u, false, false);
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+    /* Measured again 1 s later, still out of tolerance: the ADC fault. */
+    fw_ticks(BANDGAP_CONFIRM_TICKS - 1u, false, false);
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
@@ -637,16 +645,20 @@ static void test_firmware_bandgap_out_of_tolerance_logs_its_raw_value_once(void)
 {
     eventlog_entry_t entry;
 
+    uint32_t at_ms = FIRMWARE_BANDGAP_FIRST_MS;
+
     boot_defaults();
     set_gas_raw(CLEAN_RAW);
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, at_ms));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_BANDGAP, entry.code);
     TEST_ASSERT_EQUAL_UINT16(150u, entry.arg);
-    /* Still out of tolerance at the next measurement: no second entry (REQ-LOG-003). */
-    fw_ticks(600u, false, false);
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    /* Still out of tolerance at the confirmation and at the next measurement: no second entry (REQ-LOG-003). */
+    at_ms += FIRMWARE_BANDGAP_CONFIRM_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, at_ms));
+    at_ms += FIRMWARE_BANDGAP_PERIOD_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, at_ms));
     TEST_ASSERT_EQUAL_UINT8(1u, count_bandgap_entries());
 }
 
@@ -655,7 +667,7 @@ static void test_firmware_bandgap_within_tolerance_logs_nothing(void)
 {
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(DIAG_BANDGAP_NOMINAL));
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
     TEST_ASSERT_EQUAL_UINT8(0u, count_bandgap_entries());
 }
 
@@ -667,10 +679,11 @@ static void test_firmware_failed_bandgap_read_is_logged_as_zero_and_raises_fault
     boot_defaults();
     set_gas_raw(CLEAN_RAW);
     hal_adc_fake_fail_bandgap(true);
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(2u, &entry));
     TEST_ASSERT_EQUAL_INT(EVENTLOG_BANDGAP, entry.code);
     TEST_ASSERT_EQUAL_UINT16(0u, entry.arg);
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS));
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
 }
@@ -685,7 +698,8 @@ static void test_firmware_bandgap_fault_latches_even_when_the_log_write_fails(vo
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
     hal_eeprom_fake_fail_writes(true);
     /* The log entry is a diagnostic: its failure must not stop the fault (FMEA F44). */
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS));
     /* The mode-change entry fails too, so the sample reports an error; the state is what matters. */
     (void)firmware_sample(&fw, now_test);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
@@ -698,10 +712,10 @@ static void test_firmware_bandgap_is_logged_again_after_a_reset(void)
 {
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
     boot_defaults();
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
     /* Second boot on the same EEPROM: the first bad value of this boot is logged too. */
     boot_defaults();
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
     TEST_ASSERT_EQUAL_UINT8(2u, count_bandgap_entries());
 }
 
@@ -1234,6 +1248,9 @@ static void test_firmware_bandgap_is_measured_after_60_s_not_before(void)
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));   /* 60 s: measured, out of tolerance. */
+    fw_ticks(BANDGAP_CONFIRM_TICKS, false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, now_test));   /* 61 s: confirmed. */
     fw_tick(false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
 }
@@ -2031,6 +2048,80 @@ static void test_firmware_start_count_clear_follows_an_early_end_of_the_extensio
     TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
 }
 
+/* @verifies REQ-SAF-004 */
+static void test_firmware_bandgap_is_not_measured_before_two_seconds(void)
+{
+    /* The supply may dip for a moment when it is plugged: the first measurement waits 2 s. */
+    boot_defaults();
+    set_gas_raw(CLEAN_RAW);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS - 1u));
+    TEST_ASSERT_EQUAL_UINT8(0u, count_bandgap_entries());
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_bandgap_entries());
+}
+
+/* @verifies REQ-SAF-004 */
+static void test_firmware_single_bad_bandgap_is_logged_but_raises_no_fault(void)
+{
+    /* The power-up dip seen on the bench: one bad measurement, a good one 1 s later.
+     * It is logged (diagnosis) but it is no ADC fault. An isolated bad measurement
+     * later on is no fault either, and is not logged again. */
+    uint32_t later_ms = FIRMWARE_BANDGAP_FIRST_MS;
+
+    boot_defaults();
+    set_gas_raw(CLEAN_RAW);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(266u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(DIAG_BANDGAP_NOMINAL));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_bandgap_entries());
+
+    later_ms += FIRMWARE_BANDGAP_CONFIRM_MS;
+    later_ms += FIRMWARE_BANDGAP_PERIOD_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, later_ms));
+    later_ms += FIRMWARE_BANDGAP_CONFIRM_MS;
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(DIAG_BANDGAP_NOMINAL));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, later_ms));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_bandgap_entries());
+}
+
+/* @verifies REQ-SAF-004 */
+static void test_firmware_bandgap_confirmation_comes_one_second_later_not_before(void)
+{
+    boot_defaults();
+    set_gas_raw(CLEAN_RAW);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(150u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS - 1u));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_WARMUP, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+}
+
+/* @verifies REQ-SAF-004 */
+static void test_firmware_failed_bandgap_read_then_out_of_tolerance_is_a_fault(void)
+{
+    /* A failed read and an out-of-tolerance value both count as bad: two in a row are the fault. */
+    boot_defaults();
+    set_gas_raw(CLEAN_RAW);
+    hal_adc_fake_fail_bandgap(true);
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS));
+    hal_adc_fake_fail_bandgap(false);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_bandgap(300u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_health(&fw, FIRMWARE_BANDGAP_FIRST_MS + FIRMWARE_BANDGAP_CONFIRM_MS));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -2135,5 +2226,9 @@ int main(void)
     RUN_TEST(test_firmware_no_valid_channel_at_warmup_end_is_a_fault_not_an_extension);
     RUN_TEST(test_firmware_channel_fault_during_the_extension_ends_it_and_faults);
     RUN_TEST(test_firmware_start_count_clear_follows_an_early_end_of_the_extension);
+    RUN_TEST(test_firmware_bandgap_is_not_measured_before_two_seconds);
+    RUN_TEST(test_firmware_single_bad_bandgap_is_logged_but_raises_no_fault);
+    RUN_TEST(test_firmware_bandgap_confirmation_comes_one_second_later_not_before);
+    RUN_TEST(test_firmware_failed_bandgap_read_then_out_of_tolerance_is_a_fault);
     return UNITY_END();
 }
