@@ -136,7 +136,9 @@ typedef struct {
     calib_t calib[FIRMWARE_CHANNELS];        /**< One calibration per channel. */
     uint32_t warmup_end_ms;                  /**< Time at which WARMUP ends; moved by the extension, or to its early end (REQ-ALM-007). */
     bool warmup_extended;                    /**< The warm-up was extended once by FIRMWARE_WARMUP_EXTRA_MS (REQ-ALM-007). */
-    uint32_t bandgap_next_ms;                /**< Time of the next bandgap measurement (REQ-SAF-004). */
+    uint32_t bandgap_from_ms;                /**< Time of the last bandgap measurement, or of the start (REQ-SAF-004). */
+    uint32_t bandgap_wait_ms;                /**< Wait from bandgap_from_ms to the next measurement: 2 s, 1 s or 60 s (REQ-SAF-004). */
+    bool bandgap_suspect;                    /**< The last bandgap measurement was bad: the next one, 1 s later, confirms the fault (REQ-SAF-004). */
     bool bandgap_logged;                     /**< An out-of-tolerance bandgap value was logged since boot: log it once only (REQ-LOG-003). */
     bool channel_faulty[FIRMWARE_CHANNELS];  /**< Fault state of each channel at the last sample, to log each change once. */
     button_t button_db;                      /**< Debounce of the push button (REQ-HMI-007). */
@@ -218,11 +220,13 @@ gg_status_t firmware_output(const firmware_t *fw, uint32_t now_ms);
 /**
  * @brief Health checks, called once a second: stack watermark (REQ-SAF-009) and bandgap (REQ-SAF-004).
  *
- * A stack below FIRMWARE_STACK_MIN_FREE, a bandgap outside tolerance, or a failed
- * measurement latches a fault at the next sample. A failed measurement is not
- * returned as an error: the fault is the answer, and the watchdog keeps running.
- * The first bad bandgap measurement since boot is written to the event log; a failed
- * write is ignored, so it never delays the fault. The start counter is cleared
+ * A stack below FIRMWARE_STACK_MIN_FREE latches a fault at the next sample. The
+ * bandgap is measured 2 s after the start, then every 60 s; a measurement that
+ * fails or is out of tolerance is measured again 1 s later, and two bad ones in a
+ * row latch the fault at the next sample. A failed measurement is not returned as
+ * an error: the fault is the answer, and the watchdog keeps running. The first bad
+ * bandgap measurement since boot is written to the event log, confirmed or not; a
+ * failed write is ignored, so it never delays the fault. The start counter is cleared
  * 60 s after the end of the warm-up (REQ-SAF-011).
  *
  * @param fw      Firmware state. Must not be NULL.

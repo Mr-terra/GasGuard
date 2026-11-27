@@ -60,7 +60,7 @@ process is the point:
 | Sensing | Median of the last 3 raw samples, then moving average over the last 8 medians, per channel (`services/filter`): a single wild sample is removed |
 | Sensing | Linear calibration to %LEL in Q8 fixed point, zero offset per channel (lowest clean-air values over 2.5 days on the bench: MQ-5 111, MQ-2 35); temperature on A3 read and checked every sample (valid between 0 and 50 degC, 1 MΩ pull-down so an unplugged sensor is invalid), compensation coefficient 0, as measured on the bench (REQ-FUN-004, see limitations) |
 | Diagnostics | Open/short circuit (5 samples), stuck sensor (10 min, outside warm-up), bandgap (±10 %) |
-| Diagnostics | Bandgap raw read against AVcc, checked at start-up and every 60 s; ten conversions discarded first so the reference settles; the first bad raw value of each boot is logged as `BANDGAP` (REQ-SAF-004, FMEA F43) |
+| Diagnostics | Bandgap raw read against AVcc, 2 s after the start (the supply settles after it is plugged) and every 60 s; ten conversions discarded first so the reference settles; a bad value is measured again 1 s later and only two bad ones in a row are a FAULT; the first bad raw value of each boot is logged as `BANDGAP` (REQ-SAF-004, FMEA F43, F52) |
 | Diagnostics | Task overrun (three in a row raise FAULT, REQ-SAF-008) and stack watermark (FAULT below 64 free bytes, REQ-SAF-009) |
 | Diagnostics | Stuck-only FAULT: when every sensor is out only because it is stuck (calm air), FAULT code 6 ends by itself as soon as a sensor moves; any real fault latches (REQ-SAF-007, FMEA F46) |
 | Diagnostics | Reset loop: three starts in a row without 60 s of running past the warm-up, from the fourth on each start enters FAULT and logs it with its reset and configuration source (REQ-SAF-011, FMEA F33). Manual resets less than 3 min apart (with the default 120 s warm-up) count too |
@@ -375,7 +375,9 @@ board in this order:
 
 1. Plug the **USB cable** first. Windows finds the serial port (COMx). The
    board starts on USB alone, sees its supply too low (`BANDGAP` about 268 in
-   the log) and enters **FAULT**. That is the expected, safe reaction
+   the log) and enters **FAULT**. With the firmware since 2026-11-27 this is
+   expected at 2 s, confirmed 1 s later; the board check is still open (test
+   report). That is the expected, safe reaction
    (REQ-SAF-004): with 4.2 V the gas readings would be wrong.
 2. Plug the **9 V jack**. The 5 V rail rises to about 5.1 V; the FAULT stays
    latched.
@@ -411,8 +413,8 @@ failure and task overruns.
 | Compiler | REQ-NFR-003 | Zero warnings with `-Wall -Wextra -Werror` and the extra flags of the standard |
 | Static analysis | Coding standard §6 | Zero findings outside the register of deviations |
 | Unit test coverage | REQ-NFR-004 | At least 90 % of lines in `app/` and `services/`; `make coverage` fails below |
-| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 14.9 KB, 58 % of the budget) |
-| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 701 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
+| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.0 KB, 59 % of the budget) |
+| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 706 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
 | Traceability | `trace.py` | Every requirement has code and a test (enforced on Day 5) |
 
 Accepted deviations from the coding standard are listed in

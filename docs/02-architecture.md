@@ -139,7 +139,7 @@ Cooperative, time-triggered loop driven by a 1 ms Timer0/Timer2 tick:
 | `task_detector` | 100 ms | State machine step |
 | `task_hmi` | 50 ms | Button debounce, buzzer pattern |
 | `task_display` | 250 ms | LCD + backlight refresh |
-| `task_health` | 1 s | Stack watermark, bandgap check (every 60 s), overrun counter |
+| `task_health` | 1 s | Stack watermark, bandgap check (at 2 s, then every 60 s; a bad value is confirmed 1 s later), overrun counter |
 | `task_cli` | 10 ms | UART command parsing (non-blocking) |
 
 No task may block. The watchdog is kicked once per loop, only if every task due

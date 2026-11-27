@@ -406,7 +406,7 @@ static gg_status_t boot_init_inputs(firmware_t *fw)
     fw->test_start_ms = 0u;
     fw->pending_fault = DET_FAULT_NONE;
     fw->last_conc = 0;
-    fw->bandgap_next_ms = 0u;
+    fw->bandgap_suspect = false;
     fw->bandgap_logged = false;
     return status;
 }
@@ -810,6 +810,8 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
         status = boot_count_start(&starts);
         fw->start_ms = now_ms;
         fw->start_count_cleared = false;
+        fw->bandgap_from_ms = now_ms;
+        fw->bandgap_wait_ms = FIRMWARE_BANDGAP_FIRST_MS;
         if (status == GG_OK) {
             status = boot_load_config(&cfg, cause, now_ms);
         }
@@ -967,11 +969,32 @@ static void health_stack(firmware_t *fw)
 }
 
 /**
- * @brief Measure the bandgap when it is due; a fault when it is out of tolerance (REQ-SAF-004).
+ * @brief Measure the bandgap once.
+ * @param raw  Receives the raw reading; left unchanged if the read fails.
+ * @return true when the read fails or the value is out of tolerance: the readings cannot be trusted.
+ * @req REQ-SAF-004
+ */
+static bool bandgap_bad(uint16_t *raw)
+{
+    bool ok = false;
+    gg_status_t status = hal_adc_read_bandgap(raw);
+
+    if (status == GG_OK) {
+        status = diag_bandgap_ok(*raw, &ok);
+    }
+    return (status != GG_OK) || !ok;
+}
+
+/**
+ * @brief Measure the bandgap when it is due; a fault when two measurements in a row are bad (REQ-SAF-004).
  *
- * The first bad value since boot is logged with its raw reading (0 if the read
- * failed), so a fault seen on the board can be diagnosed. Later ones are not: the
- * log is written on events, not once a minute (REQ-LOG-003).
+ * The first measurement waits 2 s after the start: the supply dips for a moment
+ * when it is plugged (bench, 2026-11-27). A bad measurement is measured again 1 s
+ * later, and only a second bad one is the fault, so a short dip is no fault. The
+ * first bad value since boot is logged with its raw reading (0 if the read
+ * failed), confirmed or not, so a dip seen on the board can be diagnosed. Later
+ * ones are not: the log is written on events, not once a minute (REQ-LOG-003).
+ * The wait is counted from the last measurement, so the timer wrap does not matter.
  *
  * @param fw      Firmware state.
  * @param now_ms  Current time.
@@ -980,21 +1003,31 @@ static void health_stack(firmware_t *fw)
 static void health_bandgap(firmware_t *fw, uint32_t now_ms)
 {
     uint16_t raw = 0u;
-    bool ok = false;
 
-    if (now_ms >= fw->bandgap_next_ms) {
-        fw->bandgap_next_ms = now_ms + FIRMWARE_BANDGAP_PERIOD_MS;
-        /* An ADC error, or a reference out of tolerance, means the readings cannot be trusted. */
-        if ((hal_adc_read_bandgap(&raw) != GG_OK) || (diag_bandgap_ok(raw, &ok) != GG_OK) || !ok) {
-            fw->pending_fault = DET_FAULT_INPUT;
-            if (!fw->bandgap_logged) {
-                eventlog_entry_t event = { now_ms / FIRMWARE_MS_PER_S, EVENTLOG_BANDGAP, raw };
+    if ((now_ms - fw->bandgap_from_ms) >= fw->bandgap_wait_ms) {
+        bool bad = bandgap_bad(&raw);
 
-                fw->bandgap_logged = true;
-                /* Diagnostic entry only: a failed write must not stop the cycle, or the
-                 * watchdog reset would clear the pending fault before it latches (F44). */
-                (void)eventlog_append(&event);
-            }
+        /* From the actual time: a late health call delays the next measurement by
+         * at most one call, and never makes two measurements in a row. */
+        fw->bandgap_from_ms = now_ms;
+        fw->bandgap_wait_ms = FIRMWARE_BANDGAP_PERIOD_MS;
+        if (bad && fw->bandgap_suspect) {
+            fw->pending_fault = DET_FAULT_INPUT;   /* Two bad measurements in a row: the fault. */
+            fw->bandgap_suspect = false;
+        } else if (bad) {
+            fw->bandgap_suspect = true;
+            fw->bandgap_wait_ms = FIRMWARE_BANDGAP_CONFIRM_MS;
+        } else {
+            fw->bandgap_suspect = false;
+        }
+        if (bad && !fw->bandgap_logged) {
+            eventlog_entry_t event = { now_ms / FIRMWARE_MS_PER_S, EVENTLOG_BANDGAP, raw };
+
+            fw->bandgap_logged = true;
+            /* Diagnostic entry only: a failed write must not stop the cycle, or the
+             * watchdog reset would clear any pending fault (stack, or a later
+             * confirmation) before it latches (F44). */
+            (void)eventlog_append(&event);
         }
     }
 }
