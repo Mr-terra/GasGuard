@@ -146,7 +146,7 @@ TRACE_FLAGS ?=
 trace:
 	$(PYTHON) tools/trace.py $(TRACE_FLAGS)
 
-check: test lint coverage avr avr-bench size trace
+check: test lint coverage avr avr-sim avr-bench size trace
 
 clean:
 	rm -rf $(BUILD)
