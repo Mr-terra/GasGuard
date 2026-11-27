@@ -268,6 +268,61 @@ static void test_overrun_is_measured_across_the_clock_wrap(void)
     TEST_ASSERT_FALSE(overrun);
 }
 
+/* @verifies REQ-SAF-005 */
+static void test_scheduler_every_task_gets_its_own_period(void)
+{
+    /* Task 1 (500 ms) keeps its own period, set by init like task 0. */
+    bool due = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 1u, 0u, &due));
+    TEST_ASSERT_TRUE(due);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 1u, 499u, &due));
+    TEST_ASSERT_FALSE(due);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 1u, 500u, &due));
+    TEST_ASSERT_TRUE(due);
+}
+
+/* @verifies REQ-SAF-005 */
+static void test_scheduler_with_eight_tasks_waits_for_all_eight_before_a_kick(void)
+{
+    /* The full table: init and each cycle start touch the eight tasks and nothing after them. */
+    static const uint32_t eight[SCHED_MAX_TASKS] = { 10u, 20u, 30u, 40u, 50u, 60u, 70u, 80u };
+    scheduler_t full;
+    bool kick = true;
+    uint8_t i;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_init(&full, SCHED_MAX_TASKS, eight, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_watchdog_ok(&full, &kick));
+    TEST_ASSERT_FALSE(kick);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_begin_cycle(&full, 0u));
+    for (i = 0u; i < (SCHED_MAX_TASKS - 1u); i++) {
+        TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_done(&full, i));
+    }
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_watchdog_ok(&full, &kick));
+    TEST_ASSERT_FALSE(kick);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_done(&full, SCHED_MAX_TASKS - 1u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_watchdog_ok(&full, &kick));
+    TEST_ASSERT_TRUE(kick);
+    /* A new cycle clears the eight flags. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_begin_cycle(&full, 10u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_watchdog_ok(&full, &kick));
+    TEST_ASSERT_FALSE(kick);
+}
+
+/* @verifies REQ-SAF-005 REQ-FUN-001 */
+static void test_scheduler_task_a_little_late_keeps_its_rhythm(void)
+{
+    /* Checked 30 ms late: the next run stays at 100 ms, not 130 ms (no drift). */
+    bool due = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 0u, 30u, &due));
+    TEST_ASSERT_TRUE(due);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 0u, 99u, &due));
+    TEST_ASSERT_FALSE(due);
+    TEST_ASSERT_EQUAL_INT(GG_OK, scheduler_task_due(&sched, 0u, 100u, &due));
+    TEST_ASSERT_TRUE(due);
+}
+
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
 {
@@ -289,5 +344,8 @@ int main(void)
     RUN_TEST(test_two_overruns_in_a_row_are_not_yet_a_fault);
     RUN_TEST(test_overruns_past_three_keep_the_fault_and_never_wrap_the_count);
     RUN_TEST(test_overrun_is_measured_across_the_clock_wrap);
+    RUN_TEST(test_scheduler_every_task_gets_its_own_period);
+    RUN_TEST(test_scheduler_with_eight_tasks_waits_for_all_eight_before_a_kick);
+    RUN_TEST(test_scheduler_task_a_little_late_keeps_its_rhythm);
     return UNITY_END();
 }
