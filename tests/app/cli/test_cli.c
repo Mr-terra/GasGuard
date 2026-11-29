@@ -352,24 +352,24 @@ static void test_cli_set_status_rejects_null(void)
 /* @verifies REQ-LOG-006 */
 static void test_cli_cfg_prints_the_configuration_in_use(void)
 {
-    cli_config_t config = { 100, 250, 20, 120u, 2u };
+    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 100 250 20 120 2\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 100 250 20 120 111 35 2\r\n", capture);
 }
 
 /* @verifies REQ-LOG-006 */
 static void test_cli_cfg_before_any_configuration_prints_zeros(void)
 {
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 0 0 0 0 0\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 0 0 0 0 0 0 0\r\n", capture);
 }
 
 /* @verifies REQ-LOG-006 REQ-NFR-002 */
 static void test_cli_cfg_with_extra_text_is_refused_and_null_is_rejected(void)
 {
-    cli_config_t config = { 100, 250, 20, 120u, 2u };
+    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cf"));
     TEST_ASSERT_EQUAL_STRING("ERR\r\n", capture);
@@ -384,7 +384,7 @@ static void test_cli_cfg_with_extra_text_is_refused_and_null_is_rejected(void)
 static void test_cli_cfg_and_status_each_print_their_own_line(void)
 {
     /* A near miss: `status` never answers with the configuration, nor `cfg` with the state. */
-    cli_config_t config = { 150, 300, 30, 60u, 0u };
+    cli_config_t config = { 150, 300, 30, 60u, 120u, 40u, 0u };
     cli_status_t snap = { 1u, 64, 135u, 30u, 512u, true };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
@@ -393,38 +393,62 @@ static void test_cli_cfg_and_status_each_print_their_own_line(void)
     TEST_ASSERT_EQUAL_STRING("STATUS 1 64 135 30 512 1\r\n", capture);
     clear_capture();
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 150 300 30 60 0\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 150 300 30 60 120 40 0\r\n", capture);
 }
 
 /* @verifies REQ-LOG-006 */
 static void test_cli_cfg_prints_the_widest_values_in_full_and_a_negative_one_as_zero(void)
 {
-    /* Limits: the largest valid settings (AL2 60 %LEL, warm-up 600 s), and a value
-     * below zero, which validation never lets through, printed as 0 like `status`. */
-    cli_config_t widest = { 599, 600, 598, 600u, 1u };
-    cli_config_t negative = { -1, 250, 20, 120u, 2u };
+    /* Limits: the largest valid settings (AL2 60 %LEL, warm-up 600 s, zeros at their
+     * ceilings 160 and 80), and a value below zero, which validation never lets
+     * through, printed as 0 like `status`. */
+    cli_config_t widest = { 599, 600, 598, 600u, 160u, 80u, 1u };
+    cli_config_t negative = { -1, 250, 20, 120u, 111u, 35u, 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &widest));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 599 600 598 600 1\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 599 600 598 600 160 80 1\r\n", capture);
     clear_capture();
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &negative));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 0 250 20 120 2\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 0 250 20 120 111 35 2\r\n", capture);
+}
+
+/* @verifies REQ-LOG-006 */
+static void test_cli_cfg_prints_the_two_zero_offsets_in_channel_order(void)
+{
+    /* MQ-5 first, then MQ-2: two different values, so a swap is seen; zero itself is printed. */
+    cli_config_t config = { 100, 250, 20, 120u, 0u, 79u, 0u };
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
+    TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
+    TEST_ASSERT_EQUAL_STRING("CFG 100 250 20 120 0 79 0\r\n", capture);
+}
+
+/* @verifies REQ-LOG-006 */
+static void test_cli_cfg_longest_line_is_printed_whole_with_its_line_end(void)
+{
+    /* Limit: every field at the largest value its type holds, never a valid
+     * configuration, still fits the output buffer with its line end. */
+    cli_config_t config = { INT16_MAX, INT16_MAX, INT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT8_MAX };
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
+    TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
+    TEST_ASSERT_EQUAL_STRING("CFG 32767 32767 32767 65535 65535 65535 255\r\n", capture);
 }
 
 /* @verifies REQ-LOG-006 */
 static void test_cli_cfg_answer_is_sent_again_when_the_transmit_buffer_was_full(void)
 {
     /* False negative: a refused write must not lose the answer for good. */
-    cli_config_t config = { 100, 250, 20, 120u, 2u };
+    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     refuse_next = 1u;
     TEST_ASSERT_EQUAL_INT(GG_ERR_TIMEOUT, type_line("cfg"));
     TEST_ASSERT_EQUAL_STRING("", capture);
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
-    TEST_ASSERT_EQUAL_STRING("CFG 100 250 20 120 2\r\n", capture);
+    TEST_ASSERT_EQUAL_STRING("CFG 100 250 20 120 111 35 2\r\n", capture);
 }
 
 /* @verifies REQ-LOG-004 */
@@ -505,6 +529,8 @@ int main(void)
     RUN_TEST(test_cli_cfg_with_extra_text_is_refused_and_null_is_rejected);
     RUN_TEST(test_cli_cfg_and_status_each_print_their_own_line);
     RUN_TEST(test_cli_cfg_prints_the_widest_values_in_full_and_a_negative_one_as_zero);
+    RUN_TEST(test_cli_cfg_prints_the_two_zero_offsets_in_channel_order);
+    RUN_TEST(test_cli_cfg_longest_line_is_printed_whole_with_its_line_end);
     RUN_TEST(test_cli_cfg_answer_is_sent_again_when_the_transmit_buffer_was_full);
     RUN_TEST(test_cli_poll_reports_ok_when_idle_and_over_unwritten_slots);
     RUN_TEST(test_cli_bytes_past_the_line_limit_never_run_a_command);

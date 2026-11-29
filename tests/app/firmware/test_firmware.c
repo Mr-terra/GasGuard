@@ -2567,7 +2567,7 @@ static void test_firmware_getters_give_the_safe_value_for_null(void)
 /* @verifies REQ-LOG-006 REQ-CFG-002 */
 static void test_firmware_config_reports_the_defaults_and_their_source(void)
 {
-    cli_config_t out = { 1, 1, 1, 1u, 9u };
+    cli_config_t out = { 1, 1, 1, 1u, 1u, 1u, 9u };
 
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
@@ -2575,6 +2575,8 @@ static void test_firmware_config_reports_the_defaults_and_their_source(void)
     TEST_ASSERT_EQUAL_INT(CONFIG_AL2_DEFAULT, out.al2);
     TEST_ASSERT_EQUAL_INT(CONFIG_HYSTERESIS_DEFAULT, out.hysteresis);
     TEST_ASSERT_EQUAL_UINT16(CONFIG_WARMUP_DEFAULT_S, out.warmup_s);
+    TEST_ASSERT_EQUAL_UINT16(CONFIG_ZERO_MQ5_DEFAULT, out.zero_mq5);
+    TEST_ASSERT_EQUAL_UINT16(CONFIG_ZERO_MQ2_DEFAULT, out.zero_mq2);
     TEST_ASSERT_EQUAL_UINT8((uint8_t)CONFIG_SRC_DEFAULTS, out.source);
 }
 
@@ -2582,7 +2584,7 @@ static void test_firmware_config_reports_the_defaults_and_their_source(void)
 static void test_firmware_config_reports_the_stored_values_and_the_copy_used(void)
 {
     config_t cfg;
-    cli_config_t out = { 0, 0, 0, 0u, 9u };
+    cli_config_t out = { 0, 0, 0, 0u, 0u, 0u, 9u };
     uint8_t byte = 0u;
 
     TEST_ASSERT_EQUAL_INT(GG_OK, config_defaults(&cfg));
@@ -2590,6 +2592,8 @@ static void test_firmware_config_reports_the_stored_values_and_the_copy_used(voi
     cfg.al2 = 300;
     cfg.hysteresis = 30;
     cfg.warmup_s = 60u;
+    cfg.zero_raw[CONFIG_CH_MQ5] = 130u;
+    cfg.zero_raw[CONFIG_CH_MQ2] = 50u;
     TEST_ASSERT_EQUAL_INT(GG_OK, config_store(&cfg));
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
@@ -2597,6 +2601,8 @@ static void test_firmware_config_reports_the_stored_values_and_the_copy_used(voi
     TEST_ASSERT_EQUAL_INT(300, out.al2);
     TEST_ASSERT_EQUAL_INT(30, out.hysteresis);
     TEST_ASSERT_EQUAL_UINT16(60u, out.warmup_s);
+    TEST_ASSERT_EQUAL_UINT16(130u, out.zero_mq5);
+    TEST_ASSERT_EQUAL_UINT16(50u, out.zero_mq2);
     TEST_ASSERT_EQUAL_UINT8((uint8_t)CONFIG_SRC_COPY_A, out.source);
 
     /* Copy A damaged: the same values, from copy B. */
@@ -2612,7 +2618,7 @@ static void test_firmware_config_reports_the_stored_values_and_the_copy_used(voi
 /* @verifies REQ-LOG-006 REQ-NFR-002 */
 static void test_firmware_config_rejects_null(void)
 {
-    cli_config_t out = { 0, 0, 0, 0u, 0u };
+    cli_config_t out = { 0, 0, 0, 0u, 0u, 0u, 0u };
 
     boot_defaults();
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, firmware_config(NULL, &out));
