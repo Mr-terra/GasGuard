@@ -55,7 +55,7 @@ review. Each item has its requirement, tests and documents.
 - [x] Mutation testing with Mull (`make mutation`): twelve modules, timeout per mutant from the module's own run, bool and enum sanitizer; every survivor triaged in `docs/mutation-report.md` (91 % over 1548 mutants); run locally on each module changed, not in the CI
 - [x] `cfg` command: the configuration in use and its source, read only (REQ-LOG-006)
 - [x] INIT and SELF_TEST described as the boot sequence, not detector states (`docs/01` §3)
-- [ ] Bench: cold start with a cold MQ-5, bandgap on USB alone, brown-out fuse read, `cfg` on the board, and the open steps of `docs/test-report.md`
+- [x] Bench: cold start with a cold MQ-5, bandgap on USB alone, brown-out fuse read (`#b`: 2.7 V, not 4.3 V), `cfg` on the board, one hour without overrun, forced overruns, watchdog timing (sessions A and B, 2026-11-29, `docs/test-report.md`)
 
 ## Day 6 — On-board calibration (decided by the author on 2026-11-17)
 Calibrate the gas zero offsets on the board itself, with no PC, and warn when
@@ -78,6 +78,8 @@ shown to the author before the code.
 ## Version 2 (during the hiring process)
 Modbus RTU over UART (industrial standard), MQ7 CO channel with heater cycling,
 PC simulator with plots, low-power mode, HIL test with a second board.
+- [ ] Brown-out at 4.3 V: write only the extended fuse (`efuse = 0xFC`) with an ISP programmer, read back with `#b` (`BENCH EFUSE 252 4300`); FMEA F13 then goes from 30 to 15 (HW-006, decided by the author on 2026-11-29)
+- [ ] Option: check at boot that the brown-out level is 4.3 V and enter FAULT otherwise (REQ-SAF-012, text to write and approve; only after the fuse is written, or the board starts in FAULT)
 
 ---
 

@@ -505,6 +505,8 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
 - PC simulator with live plots.
 - Low-power mode.
 - Hardware-in-the-loop test with a second board.
+- Brown-out level at 4.3 V, written with an ISP programmer (HW-006, FMEA F13),
+  and optionally checked at boot.
 
 ## Known limitations
 
