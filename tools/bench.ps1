@@ -5,6 +5,7 @@
 #   #o  one cycle of 150 ms: one OVERRUN in the log
 #   #f  three cycles of 150 ms in a row: OVERRUN x3, then FAULT 3 (REQ-SAF-008)
 #   #h  the loop stops right after a watchdog kick: the watchdog resets the MCU (REQ-SAF-005)
+#   #b  extended fuse: BENCH EFUSE <fuse> <brown-out level in mV, 0 when off> (FMEA F13)
 # Watchdog timeout = (PC time of `BENCH BOOT`) - (PC time of `BENCH HANG`) - (ms printed by `BENCH BOOT`).
 # Usage: .\tools\bench.ps1 -Port COM3 [-Command '#h'] [-Seconds 15]
 # Opening the port does not reset the board (checked on the bench).

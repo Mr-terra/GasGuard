@@ -35,7 +35,8 @@ gg_status_t bench_boot(void);
  *
  * `#h` hangs the loop after the next watchdog kick, `#o` makes the next cycle
  * last 150 ms, `#f` makes the next three cycles last 150 ms, `#s` prints the
- * statistics now. Any other byte is left to the command line.
+ * statistics now, `#b` prints the extended fuse and its brown-out level.
+ * Any other byte is left to the command line.
  * @param byte   Byte read from the UART.
  * @param taken  Receives true when the byte belongs to a bench command. Must not be NULL.
  * @return GG_OK or GG_ERR_NULL.

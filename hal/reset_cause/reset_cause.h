@@ -45,6 +45,8 @@ hal_reset_cause_t hal_reset_cause_get(void);
  * 0b101 2.7 V, 0b100 4.3 V, 0b0xx reserved (ATmega328P datasheet, BODLEVEL fuse
  * coding). The bootloader
  * cannot read the fuses, so the firmware reads them itself (bench image, `#b`).
+ * Tagged REQ-SAF-006: the BOD level is the supply level at which the brown-out
+ * reset that this requirement reports happens (FMEA F13).
  *
  * @param efuse  Receives the extended fuse byte. Must not be NULL.
  * @return GG_OK or GG_ERR_NULL.

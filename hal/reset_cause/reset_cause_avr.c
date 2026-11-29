@@ -11,13 +11,22 @@
  * which is treated as suspicious (REQ-SAF-006). Later calls return the stored
  * answer, because the register was already cleared.
  *
+ * The extended fuse byte is read with the LPM instruction after setting BLBSET
+ * in SPMCSR (avr-libc `boot_lock_fuse_bits_get`). The two must follow each other
+ * within three clock cycles, so interrupts are held off for that read. The
+ * bootloader cannot read the fuses for avrdude; only the bench image calls it.
+ *
  * @req REQ-SAF-006
  */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
+#include <avr/boot.h>
+#include <avr/interrupt.h>
 #include <avr/io.h>
 
+#include "common/gg_types/gg_types.h"
 #include "hal/reset_cause/reset_cause.h"
 
 /**
@@ -45,4 +54,24 @@ hal_reset_cause_t hal_reset_cause_get(void)
         read_done = true;
     }
     return cached;
+}
+
+/**
+ * @brief Read the extended fuse byte (its BODLEVEL bits set the brown-out level).
+ * @req REQ-SAF-006
+ */
+gg_status_t hal_reset_cause_efuse(uint8_t *efuse)
+{
+    gg_status_t status = GG_OK;
+
+    if (efuse == NULL) {
+        status = GG_ERR_NULL;
+    } else {
+        uint8_t sreg = SREG;
+
+        cli();   /* SPMCSR write then LPM within 3 cycles: no interrupt in between. */
+        *efuse = boot_lock_fuse_bits_get(GET_EXTENDED_FUSE_BITS);
+        SREG = sreg;
+    }
+    return status;
 }

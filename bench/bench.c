@@ -15,8 +15,13 @@
  * `#h` stops the loop right after a kick, so the watchdog resets the MCU and the
  * relay drops. The PC times the gap between `BENCH HANG` and the next
  * `BENCH BOOT <ms>`, minus that boot time, to get the watchdog timeout.
+ * `#b` prints `BENCH EFUSE <fuse> <mV>`: the extended fuse byte and the
+ * brown-out level its BODLEVEL bits set (0 when off or reserved), because the
+ * bootloader cannot read the fuses for avrdude (FMEA F13). The level is the
+ * typical one of the datasheet: 4.3 V is 4.1 to 4.5 V, 2.7 V is 2.5 to 2.9 V.
+ * It changes nothing.
  *
- * @req REQ-SAF-005 REQ-SAF-008 REQ-SAF-009
+ * @req REQ-SAF-005 REQ-SAF-008 REQ-SAF-009 (and the fuse read, a measuring aid for FMEA F13)
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,6 +29,7 @@
 
 #include "bench/bench.h"
 #include "common/gg_types/gg_types.h"
+#include "hal/reset_cause/reset_cause.h"
 #include "hal/stack/stack.h"
 #include "hal/timer/timer.h"
 #include "hal/uart/uart.h"
@@ -31,11 +37,21 @@
 
 /** @brief First byte of a bench command. */
 #define BENCH_PREFIX 0x23u   /* '#': written as a number, cppcheck reads a quoted '#' as the # operator (MISRA 20.10). */
-/** @brief Command letters: hang, one overrun, three overruns (FAULT), statistics. */
+/** @brief Command letters: hang, one overrun, three overruns (FAULT), statistics, extended fuse. */
 #define BENCH_CMD_HANG  ((uint8_t)'h')
 #define BENCH_CMD_ONE   ((uint8_t)'o')
 #define BENCH_CMD_FAULT ((uint8_t)'f')
 #define BENCH_CMD_STATS ((uint8_t)'s')
+#define BENCH_CMD_FUSE  ((uint8_t)'b')
+
+/* BODLEVEL: bits 2..0 of the extended fuse (ATmega328P datasheet, BODLEVEL fuse coding). */
+#define BENCH_BODLEVEL_MASK 0x07u
+#define BENCH_BODLEVEL_1V8  0x06u
+#define BENCH_BODLEVEL_2V7  0x05u
+#define BENCH_BODLEVEL_4V3  0x04u
+#define BENCH_BOD_1V8_MV    1800u
+#define BENCH_BOD_2V7_MV    2700u
+#define BENCH_BOD_4V3_MV    4300u
 /** @brief Line ends: they cancel a pending `#` and still reach the command line. */
 #define BENCH_CR 0x0Du
 #define BENCH_LF 0x0Au
@@ -58,6 +74,7 @@ typedef struct {
     bool prefix;              /**< The last byte was `#`. */
     bool hang;                /**< `#h` received: hang after the next kick. */
     bool report_now;          /**< `#s` received: print the statistics at the next cycle end. */
+    bool fuse_now;            /**< `#b` received: print the extended fuse at the next cycle end. */
     uint8_t stalls;           /**< Cycles still to stretch. */
     uint32_t max_cycle_ms;    /**< Longest cycle since the boot. */
     uint32_t max_display_ms;  /**< Longest display task since the boot. */
@@ -148,6 +165,47 @@ static gg_status_t report(uint32_t now_ms)
 }
 
 /**
+ * @brief Brown-out level set by the BODLEVEL bits of the extended fuse.
+ * @param efuse  Extended fuse byte.
+ * @return The level in mV, or 0 when brown-out detection is off or the code is reserved.
+ */
+static uint32_t bod_level_mv(uint8_t efuse)
+{
+    uint8_t level = (uint8_t)(efuse & BENCH_BODLEVEL_MASK);
+    uint32_t mv = 0u;
+
+    if (level == BENCH_BODLEVEL_1V8) {
+        mv = BENCH_BOD_1V8_MV;
+    } else if (level == BENCH_BODLEVEL_2V7) {
+        mv = BENCH_BOD_2V7_MV;
+    } else if (level == BENCH_BODLEVEL_4V3) {
+        mv = BENCH_BOD_4V3_MV;
+    } else {
+        /* 0b111: detection off; 0b0xx: reserved. */
+    }
+    return mv;
+}
+
+/**
+ * @brief Print the fuse line: `BENCH EFUSE <fuse> <brown-out mV>`.
+ * @return The first error, or GG_OK.
+ */
+static gg_status_t print_fuse(void)
+{
+    uint8_t efuse = 0u;
+    gg_status_t status = hal_reset_cause_efuse(&efuse);
+
+    if (status == GG_OK) {
+        s_line.len = 0u;
+        line_text(&s_line, "BENCH EFUSE");
+        line_number(&s_line, efuse);
+        line_number(&s_line, bod_level_mv(efuse));
+        status = line_send(&s_line);
+    }
+    return status;
+}
+
+/**
  * @brief Stop the loop: the watchdog is no longer kicked and resets the MCU.
  *
  * Interrupts stay enabled, so the `BENCH HANG` line still leaves the UART.
@@ -176,6 +234,8 @@ static void run_letter(uint8_t letter)
         s_bench.stalls = (uint8_t)SCHED_OVERRUN_FAULT_COUNT;
     } else if (letter == BENCH_CMD_STATS) {
         s_bench.report_now = true;
+    } else if (letter == BENCH_CMD_FUSE) {
+        s_bench.fuse_now = true;
     } else {
         /* Unknown letter: dropped, nothing injected. */
     }
@@ -189,6 +249,7 @@ gg_status_t bench_boot(void)
     s_bench.prefix = false;
     s_bench.hang = false;
     s_bench.report_now = false;
+    s_bench.fuse_now = false;
     s_bench.stalls = 0u;
     s_bench.max_cycle_ms = 0u;
     s_bench.max_display_ms = 0u;
@@ -265,6 +326,13 @@ gg_status_t bench_after_cycle(uint32_t start_ms, uint32_t end_ms)
         s_bench.last_report_ms = end_ms;
         /* A full transmit buffer only loses this line: the next one comes 10 s later. */
         status = report(end_ms);
+        if (status == GG_ERR_TIMEOUT) {
+            status = GG_OK;
+        }
+    } else if (s_bench.fuse_now) {
+        s_bench.fuse_now = false;
+        /* Sent once: a full transmit buffer loses the line, `#b` can be sent again. */
+        status = print_fuse();
         if (status == GG_ERR_TIMEOUT) {
             status = GG_OK;
         }
