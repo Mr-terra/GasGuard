@@ -2,12 +2,14 @@
  *
  * The bench code measures requirements on the board but implements none, so these
  * tests carry no @verifies tag: they check that the measuring tool itself is right
- * (commands, number printing, report period, injected overruns).
+ * (commands, number printing, report period, injected overruns, fuse decoding).
  * The `#h` hang is an endless loop by design: it is checked on the board only.
  */
 #include "unity.h"
 #include "bench/bench.h"
 #include "common/gg_types/gg_types.h"
+#include "hal/reset_cause/reset_cause.h"
+#include "hal/reset_cause/reset_cause_fake.h"
 #include "hal/stack/stack_fake.h"
 #include "hal/timer/timer.h"
 #include "hal/timer/timer_fake.h"
@@ -72,6 +74,7 @@ void setUp(void)
     hal_timer_fake_reset();
     hal_uart_fake_reset();
     hal_stack_fake_reset();
+    hal_reset_cause_fake_reset();
     hal_timer_fake_set_ms(BENCH_TEST_BOOT_MS);
     TEST_ASSERT_EQUAL_INT(GG_OK, bench_boot());
     hal_uart_fake_reset();   /* Drop the boot banner: each test checks its own output. */
@@ -272,6 +275,54 @@ static void test_bench_fault_command_stretches_three_cycles_in_a_row(void)
     TEST_ASSERT_EQUAL_UINT32(0u, stall_ms());
 }
 
+/* --- Extended fuse (`#b`, brown-out level, FMEA F13) --- */
+
+static void test_bench_fuse_command_prints_the_fuse_and_the_brown_out_level(void)
+{
+    /* The Uno as delivered: 0xFD, BODLEVEL 0b101, 2.7 V. Printed at the next cycle end. */
+    TEST_ASSERT_EQUAL_UINT8(2u, feed("#b"));
+    TEST_ASSERT_EQUAL_UINT8(0u, hal_uart_fake_tx_count());
+    TEST_ASSERT_EQUAL_INT(GG_OK, bench_after_cycle(2000u, 2001u));
+    TEST_ASSERT_EQUAL_STRING("BENCH EFUSE 253 2700\r\n", sent_text());
+}
+
+static void test_bench_fuse_command_decodes_every_brown_out_level(void)
+{
+    /* 4.3 V, 1.8 V, off (0), and a reserved code (0); the fuse byte tells the last two apart. */
+    static const uint8_t k_fuses[4] = { 0xFCu, 0xFEu, 0xFFu, 0xF8u };
+    static const char *const k_lines[4] = {
+        "BENCH EFUSE 252 4300\r\n",
+        "BENCH EFUSE 254 1800\r\n",
+        "BENCH EFUSE 255 0\r\n",
+        "BENCH EFUSE 248 0\r\n",
+    };
+    uint8_t i;
+
+    for (i = 0u; i < 4u; i++) {
+        hal_uart_fake_reset();
+        hal_reset_cause_fake_set_efuse(k_fuses[i]);
+        TEST_ASSERT_EQUAL_UINT8(2u, feed("#b"));
+        TEST_ASSERT_EQUAL_INT(GG_OK, bench_after_cycle(2000u, 2001u));
+        TEST_ASSERT_EQUAL_STRING(k_lines[i], sent_text());
+    }
+}
+
+static void test_bench_fuse_line_is_printed_once_per_command(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(2u, feed("#b"));
+    TEST_ASSERT_EQUAL_INT(GG_OK, bench_after_cycle(2000u, 2001u));
+    hal_uart_fake_reset();
+    TEST_ASSERT_EQUAL_INT(GG_OK, bench_after_cycle(2100u, 2101u));
+    TEST_ASSERT_EQUAL_UINT8(0u, hal_uart_fake_tx_count());
+}
+
+static void test_bench_letter_b_without_prefix_goes_to_the_command_line(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(0u, feed("b\n"));
+    TEST_ASSERT_EQUAL_INT(GG_OK, bench_after_cycle(2000u, 2001u));
+    TEST_ASSERT_EQUAL_UINT8(0u, hal_uart_fake_tx_count());
+}
+
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
 {
@@ -293,5 +344,9 @@ int main(void)
     RUN_TEST(test_bench_stall_does_nothing_without_a_command);
     RUN_TEST(test_bench_one_overrun_command_stretches_exactly_one_cycle);
     RUN_TEST(test_bench_fault_command_stretches_three_cycles_in_a_row);
+    RUN_TEST(test_bench_fuse_command_prints_the_fuse_and_the_brown_out_level);
+    RUN_TEST(test_bench_fuse_command_decodes_every_brown_out_level);
+    RUN_TEST(test_bench_fuse_line_is_printed_once_per_command);
+    RUN_TEST(test_bench_letter_b_without_prefix_goes_to_the_command_line);
     return UNITY_END();
 }
