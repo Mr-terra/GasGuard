@@ -22,7 +22,7 @@ multimeter or the serial monitor (tools in
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
 | All channels stuck | One night with both sensors in clean air: any FAULT `6` (stuck) ends by itself when a channel moves; no restart needed. Seen twice in one hour in session B (2026-11-29), both ended 1 s later; the night is still open | REQ-SAF-003, REQ-SAF-007 |
 | Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (111 and 35). A value under an offset means a leak reads low by the gap: lower the offset (FMEA F45) | REQ-FUN-003 |
-| Calibration in the configuration | REQ-FUN-003 is **only partly met**: the zero offsets are compiled in (`FIRMWARE_ZERO_RAW_*`), not stored in the configuration, and the span is not checked with a reference gas. The trace shows code and tests for REQ-FUN-003, not this gap. Decision of the author (Day 5): v1.0 ships with the current compiled-in values; the values are changed later | REQ-FUN-003 |
+| Calibration in the configuration | Day 6: the zero offsets are in the configuration (defaults MQ-5 111, MQ-2 35); the span stays compiled in (REQ-FUN-003 amended, ADR-10). On the board: after the first flash of the Day 6 firmware every start logs `CONFIG 2` until a calibration is accepted (old copies read as invalid, ADR-11); `cfg` and `status` read as before; save the old `log` before that flash, it is lost once | REQ-FUN-003, REQ-CFG-002 |
 
 ## v1.1 bench, session B: bench image (2026-11-29)
 

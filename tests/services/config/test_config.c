@@ -54,6 +54,10 @@ static gg_status_t write_raw_copy(uint16_t addr, const config_t *cfg)
     return status;
 }
 
+/** @brief Offsets of the zero fields inside a copy: the same as CONFIG_OFS_ZERO_* in config.c. */
+#define TEST_OFS_ZERO_MQ5 8u
+#define TEST_OFS_ZERO_MQ2 10u
+
 /** @brief Write a copy in the layout used before Day 6: four fields and their CRC, ten bytes. */
 static gg_status_t write_old_layout_copy(uint16_t addr, const config_t *cfg)
 {
@@ -579,7 +583,8 @@ static void test_config_copy_with_a_valid_crc_and_a_zero_above_its_ceiling_is_no
     config_t loaded;
     config_source_t source = CONFIG_SRC_DEFAULTS;
 
-    bad.zero_raw[CONFIG_CH_MQ2] = CONFIG_ZERO_MQ2_MAX + 1u;
+    bad.zero_raw[CONFIG_CH_MQ2] = CONFIG_ZERO_MQ2_MAX;
+    bad.zero_raw[CONFIG_CH_MQ2]++;   /* One above the ceiling. */
     TEST_ASSERT_EQUAL_INT(GG_OK, write_raw_copy(CONFIG_ADDR_A, &bad));
     TEST_ASSERT_EQUAL_INT(GG_OK, write_raw_copy(CONFIG_ADDR_B, &good));
     TEST_ASSERT_EQUAL_INT(GG_OK, config_load(&loaded, &source));
@@ -611,11 +616,15 @@ static void test_config_both_damaged_copies_give_the_default_zero_offsets(void)
     config_t stored = sample_config();
     config_t loaded;
     config_source_t source = CONFIG_SRC_COPY_A;
+    uint16_t mq5_zero_in_a = CONFIG_ADDR_A;   /* Becomes the MQ-5 zero byte of copy A. */
+    uint16_t mq2_zero_in_b = CONFIG_ADDR_B;   /* Becomes the MQ-2 zero byte of copy B. */
 
     /* The damage is in the offset bytes: copy A at its MQ-5 zero, copy B at its MQ-2 zero. */
+    mq5_zero_in_a += TEST_OFS_ZERO_MQ5;
+    mq2_zero_in_b += TEST_OFS_ZERO_MQ2;
     TEST_ASSERT_EQUAL_INT(GG_OK, config_store(&stored));
-    flip_stored_bit((uint16_t)(CONFIG_ADDR_A + 8u), 0x01u);
-    flip_stored_bit((uint16_t)(CONFIG_ADDR_B + 10u), 0x01u);
+    flip_stored_bit(mq5_zero_in_a, 0x01u);
+    flip_stored_bit(mq2_zero_in_b, 0x01u);
     TEST_ASSERT_EQUAL_INT(GG_OK, config_load(&loaded, &source));
     TEST_ASSERT_EQUAL_INT(CONFIG_SRC_DEFAULTS, source);
     TEST_ASSERT_EQUAL_UINT16(CONFIG_ZERO_MQ5_DEFAULT, loaded.zero_raw[CONFIG_CH_MQ5]);
@@ -645,7 +654,8 @@ static void test_config_store_refuses_a_zero_above_its_ceiling(void)
     config_t loaded;
     config_source_t source = CONFIG_SRC_COPY_A;
 
-    bad.zero_raw[CONFIG_CH_MQ5] = CONFIG_ZERO_MQ5_MAX + 1u;
+    bad.zero_raw[CONFIG_CH_MQ5] = CONFIG_ZERO_MQ5_MAX;
+    bad.zero_raw[CONFIG_CH_MQ5]++;   /* One above the ceiling. */
     TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, config_store(&bad));
     TEST_ASSERT_EQUAL_INT(GG_OK, config_load(&loaded, &source));
     TEST_ASSERT_EQUAL_INT(CONFIG_SRC_DEFAULTS, source);

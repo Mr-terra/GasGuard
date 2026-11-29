@@ -4,15 +4,18 @@
  *
  * How it works
  * ------------
- * A copy is ten bytes: al1, al2, hysteresis and warm-up as little-endian 16-bit
- * fields, then the CRC-16 of those eight bytes. Copy A is at address 0, copy B
- * right after it. Load reads both, keeps only copies whose CRC and values are
+ * A copy is fourteen bytes: al1, al2, hysteresis, warm-up and the two zero
+ * offsets as little-endian 16-bit fields, then the CRC-16 of those twelve bytes.
+ * Copy A is at address 0, copy B right after it. A copy of the older ten-byte
+ * layout read as a new copy fails its CRC (by chance it could pass, about once
+ * in 65536, and must then still pass the ranges), so a board flashed before
+ * Day 6 starts on the defaults (ADR-11). Load reads both, keeps only copies whose CRC and values are
  * correct, and uses A when it is valid. A copy that is wrong is rewritten from
  * the good one, so a single corrupted copy is repaired on the next boot. If
  * neither copy is valid, the compiled-in defaults are used and reported. Store
  * validates first, so an invalid configuration is never written.
  *
- * @req REQ-CFG-001 REQ-CFG-002 REQ-CFG-003 REQ-CFG-004
+ * @req REQ-CFG-001 REQ-CFG-002 REQ-CFG-003 REQ-CFG-004 REQ-FUN-003
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,7 +31,9 @@
 #define CONFIG_OFS_AL2        2u
 #define CONFIG_OFS_HYSTERESIS 4u
 #define CONFIG_OFS_WARMUP     6u
-#define CONFIG_OFS_CRC        8u
+#define CONFIG_OFS_ZERO_MQ5   8u
+#define CONFIG_OFS_ZERO_MQ2   10u
+#define CONFIG_OFS_CRC        12u
 /** @brief Number of bytes covered by the CRC. */
 #define CONFIG_CRC_COVERED    CONFIG_OFS_CRC
 
@@ -90,6 +95,8 @@ static gg_status_t encode_copy(const config_t *cfg, uint8_t *bytes)
     put_u16(bytes, CONFIG_OFS_AL2, (uint16_t)cfg->al2);
     put_u16(bytes, CONFIG_OFS_HYSTERESIS, (uint16_t)cfg->hysteresis);
     put_u16(bytes, CONFIG_OFS_WARMUP, cfg->warmup_s);
+    put_u16(bytes, CONFIG_OFS_ZERO_MQ5, cfg->zero_raw[CONFIG_CH_MQ5]);
+    put_u16(bytes, CONFIG_OFS_ZERO_MQ2, cfg->zero_raw[CONFIG_CH_MQ2]);
     status = crc16_compute(bytes, CONFIG_CRC_COVERED, &crc);
     put_u16(bytes, CONFIG_OFS_CRC, crc);
     return status;
@@ -113,6 +120,8 @@ static bool decode_copy(const uint8_t *bytes, config_t *cfg)
             candidate.al2 = get_i16(bytes, CONFIG_OFS_AL2);
             candidate.hysteresis = get_i16(bytes, CONFIG_OFS_HYSTERESIS);
             candidate.warmup_s = get_u16(bytes, CONFIG_OFS_WARMUP);
+            candidate.zero_raw[CONFIG_CH_MQ5] = get_u16(bytes, CONFIG_OFS_ZERO_MQ5);
+            candidate.zero_raw[CONFIG_CH_MQ2] = get_u16(bytes, CONFIG_OFS_ZERO_MQ2);
             if (config_validate(&candidate) == GG_OK) {
                 *cfg = candidate;
                 valid = true;
@@ -141,7 +150,7 @@ static bool read_valid_copy(uint16_t addr, uint8_t *bytes, config_t *cfg)
 
 /**
  * @brief Fill a configuration with the compiled-in defaults.
- * @req REQ-CFG-004
+ * @req REQ-CFG-004 REQ-FUN-003
  */
 gg_status_t config_defaults(config_t *cfg)
 {
@@ -154,13 +163,27 @@ gg_status_t config_defaults(config_t *cfg)
         cfg->al2 = CONFIG_AL2_DEFAULT;
         cfg->hysteresis = CONFIG_HYSTERESIS_DEFAULT;
         cfg->warmup_s = CONFIG_WARMUP_DEFAULT_S;
+        cfg->zero_raw[CONFIG_CH_MQ5] = CONFIG_ZERO_MQ5_DEFAULT;
+        cfg->zero_raw[CONFIG_CH_MQ2] = CONFIG_ZERO_MQ2_DEFAULT;
     }
     return status;
 }
 
 /**
+ * @brief Check the zero offsets against their ceilings.
+ * @param cfg  Configuration to check.
+ * @return true when both offsets are at or under their ceiling.
+ * @req REQ-CAL-004 REQ-CFG-003
+ */
+static bool zeros_valid(const config_t *cfg)
+{
+    return (cfg->zero_raw[CONFIG_CH_MQ5] <= CONFIG_ZERO_MQ5_MAX) &&
+           (cfg->zero_raw[CONFIG_CH_MQ2] <= CONFIG_ZERO_MQ2_MAX);
+}
+
+/**
  * @brief Check a configuration against the stored-value rules.
- * @req REQ-CFG-003 REQ-ALM-005
+ * @req REQ-CFG-003 REQ-ALM-005 REQ-CAL-004
  */
 gg_status_t config_validate(const config_t *cfg)
 {
@@ -170,7 +193,8 @@ gg_status_t config_validate(const config_t *cfg)
         status = GG_ERR_NULL;
     } else if ((cfg->al1 <= 0) || (cfg->al1 >= cfg->al2) || (cfg->al2 > CONFIG_AL2_MAX) ||
                (cfg->hysteresis < 0) || (cfg->hysteresis >= cfg->al1) ||
-               (cfg->warmup_s < CONFIG_WARMUP_MIN_S) || (cfg->warmup_s > CONFIG_WARMUP_MAX_S)) {
+               (cfg->warmup_s < CONFIG_WARMUP_MIN_S) || (cfg->warmup_s > CONFIG_WARMUP_MAX_S) ||
+               !zeros_valid(cfg)) {
         status = GG_ERR_RANGE;
     } else {
         status = GG_OK;
@@ -178,10 +202,6 @@ gg_status_t config_validate(const config_t *cfg)
     return status;
 }
 
-/**
- * @brief Load the configuration from the first valid EEPROM copy.
- * @req REQ-CFG-001 REQ-CFG-002 REQ-CFG-003
- */
 /**
  * @brief Rewrite the damaged copy from the valid one (REQ-CFG-002).
  *
@@ -199,6 +219,10 @@ static void repair_copy(uint16_t addr, const uint8_t *copy)
     }
 }
 
+/**
+ * @brief Load the configuration from the first valid EEPROM copy.
+ * @req REQ-CFG-001 REQ-CFG-002 REQ-CFG-003
+ */
 gg_status_t config_load(config_t *cfg, config_source_t *out_source)
 {
     gg_status_t status = GG_OK;

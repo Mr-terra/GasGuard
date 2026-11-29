@@ -307,18 +307,18 @@ static gg_status_t boot_start_detector(firmware_t *fw, const config_t *cfg, uint
 
 /**
  * @brief Initialise the filter, the diagnostic and the calibration of each channel.
- * @param fw  Firmware state.
+ *
+ * The zero offsets come from the configuration loaded just before (fw->config),
+ * the gains are compiled in.
+ *
+ * @param fw  Firmware state, with its configuration loaded.
  * @return The first error, or GG_OK.
  * @req REQ-FUN-003
  */
 static gg_status_t boot_init_channels(firmware_t *fw)
 {
-    /* Zero offset and gain of each channel. With the gain CALIB_GAIN_ONE, one raw LSB
-     * above the zero is 0.1 %LEL; only the simulation potentiometer has another gain. */
-    static const uint16_t k_zero_raw[FIRMWARE_CHANNELS] = {
-        [FIRMWARE_CHANNEL_MQ5] = FIRMWARE_ZERO_RAW_MQ5,
-        [FIRMWARE_CHANNEL_MQ2] = FIRMWARE_ZERO_RAW_MQ2
-    };
+    /* With the gain CALIB_GAIN_ONE, one raw LSB above the zero is 0.1 %LEL; only
+     * the simulation potentiometer has another gain. */
     static const uint16_t k_gain_q8[FIRMWARE_CHANNELS] = {
         [FIRMWARE_CHANNEL_MQ5] = FIRMWARE_GAIN_Q8_MQ5,
         [FIRMWARE_CHANNEL_MQ2] = FIRMWARE_GAIN_Q8_MQ2
@@ -337,7 +337,7 @@ static gg_status_t boot_init_channels(firmware_t *fw)
     calib_cfg.temp_ref_raw = FIRMWARE_TEMP_REF_RAW;
     calib_cfg.temp_coef_q8 = FIRMWARE_TEMP_COEF_Q8;
     for (ch = 0u; (status == GG_OK) && (ch < FIRMWARE_CHANNELS); ch++) {
-        calib_cfg.zero_raw = k_zero_raw[ch];
+        calib_cfg.zero_raw = fw->config.zero_raw[ch];
         calib_cfg.gain_q8 = k_gain_q8[ch];
         status = filter_init(&fw->filter[ch]);
         if (status == GG_OK) {

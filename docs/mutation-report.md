@@ -163,10 +163,10 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 | `services/calib` | 46 | 89 % | 91 % | 4 equivalent |
 | `app/firmware` | 528 | 79 % (first run) | 90 % | 49 equivalent, 1 accepted |
 | `services/eventlog` | 97 | 90 % | 90 % | 9 equivalent |
-| `services/config` | 98 | 87 % | 89 % | 10 equivalent |
+| `services/config` | 111 (Day 6) | 87 % | 90 % | 10 equivalent |
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
-| **Total** | **1548** | | **91 %** | **130 equivalent, 1 accepted** |
+| **Total** | **1561** | | **91 %** | **130 equivalent, 1 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus
@@ -174,3 +174,13 @@ new assertions in 11 existing tests to `app/firmware` (log timestamps, fault
 codes, the timer wrap, the open-circuit limit, the `status` answer). The scores stay below 100 % because of defensive
 code the project keeps on purpose: initial values, saturation guards, and
 checks that another check already makes redundant.
+
+**Day 6, step 1 (2026-11-29): zero offsets in the configuration, log of 110
+entries.** `make mutation MODULES="services/config services/eventlog app/firmware"`:
+`services/config` 111 mutants, 10 survivors (90 %); `services/eventlog` 97, 9
+(90 %); `app/firmware` 528, 50 (90 %). Every new mutant (the zero fields, their
+ceilings in `zeros_valid()`, the zeros read at boot) is killed. The survivors
+are the equivalents and the accepted one already recorded in §3, at line
+numbers moved by the change (for example `config.c:192` `al1 <= 0` into `< 0`,
+was `:171`). For `eventlog.c:157` (`slot >= 110` into `>`), slot 110 would now
+start at address 1019 and end past the 1024-byte EEPROM: still equivalent.

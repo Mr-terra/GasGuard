@@ -67,7 +67,7 @@ process is the point:
 | Alarms | Two-level alarm with hysteresis, latched ALARM_2, warm-up inhibition (extended once by 60 s when a cold sensor still reads between AL1 and AL2), max of valid channels |
 | Alarms | Relay normally energised: energised in WARMUP, NORMAL and MAINTENANCE (holds the healthy state during a gas test, REQ-HMI-009), de-energised in ALARM_1, ALARM_2, FAULT and from start-up (`hal_gpio_init`; while the chip is held in reset the pin floats and a relay module needs the HW-004 pull-down, FMEA F21) |
 | Storage | A/B configuration with CRC-16 and safe defaults, repair of the other copy (REQ-CFG-001..004) |
-| Storage | Event log in a 111-entry EEPROM ring buffer (the largest that fits), CRC-16 per entry, written on events only (REQ-LOG-001..003) |
+| Storage | Event log in a 110-entry EEPROM ring buffer (the largest that fits next to the configuration), CRC-16 per entry, written on events only (REQ-LOG-001..003) |
 | Interface | 16×2 LCD driver: two lines of text and backlight colour (`drivers/lcd_rgb`), verified on the board |
 | Interface | Buzzer and button drivers (`drivers/buzzer`, `drivers/button` with 30 ms debounce) |
 | Interface | Buzzer patterns (1 Hz, 4 Hz, 1 beep / 5 s), short-press silence, long-press reset and functional test, debounce (REQ-HMI-003..007) |
@@ -556,9 +556,14 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
   (about +10 raw on the MQ-5 every evening) and a slow drift, larger than any
   temperature effect; a coefficient fitted on them would add an error (FMEA
   F48). A new measurement needs a wider temperature swing.
-- **Calibration is compiled in, not stored in the configuration** as REQ-FUN-003
-  asks. The zero offsets are bench values (MQ-5 111, MQ-2 35, lowest clean air over 2.5 days) and the
-  span is one LSB per 0.1 %LEL, not checked with a reference gas (FMEA F05, F45).
+- **The span is compiled in**: one LSB per 0.1 %LEL, not checked with a
+  reference gas (REQ-FUN-003, ADR-10, FMEA F05). The zero offsets are stored in
+  the configuration; their defaults are bench values (MQ-5 111, MQ-2 35, lowest
+  clean air over 2.5 days, FMEA F45). This is a choice tied to the bench: a
+  product calibrates its span with a certified reference gas.
+- **Decisions tied to the bench hardware** are listed as ADR-9 to ADR-11 in
+  [`docs/02-architecture.md`](docs/02-architecture.md): they are re-evaluated
+  if the sensors or the MCU change.
 - **Relay pull-down at reset** (FMEA F21) is proposed in docs/02, not yet fitted.
 - **The brown-out level is still 2.7 V** (Uno default, read with `#b`). HW-006
   asks for 4.3 V, which needs an ISP programmer; until then, between about

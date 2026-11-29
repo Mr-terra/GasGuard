@@ -22,6 +22,7 @@
 #include "app/hmi/hmi.h"
 #include "common/gg_types/gg_types.h"
 #include "drivers/button/button.h"
+#include "hal/eeprom/eeprom.h"
 #include "hal/reset_cause/reset_cause.h"
 #include "services/calib/calib.h"
 #include "services/config/config.h"
@@ -78,24 +79,26 @@
  * the left end is clean air, the right end a full alarm, and both stay inside the
  * valid range (5 < raw < 1018), so turning the knob to an end gives no channel
  * fault. Other resistors need other values. One raw step is about 0.105 %LEL. */
+/* The zero offsets are in the configuration (config_t.zero_raw, defaults
+ * CONFIG_ZERO_MQ5_DEFAULT and CONFIG_ZERO_MQ2_DEFAULT); the gains stay compiled in
+ * (REQ-FUN-003, ADR-10). */
 #ifdef GG_SIM_POT
-/** @brief Zero offset of the MQ-5 channel (simulation: the potentiometer left end stop). @req REQ-FUN-003 */
-#define FIRMWARE_ZERO_RAW_MQ5 36u
 /** @brief Gain of the MQ-5 channel, Q8 (simulation: 270/256, right end stop at 100 %LEL). @req REQ-FUN-003 */
 #define FIRMWARE_GAIN_Q8_MQ5 270u
 #else
-/** @brief Zero offset of the MQ-5 channel, raw ADC (lowest clean-air value on the bench). @req REQ-FUN-003 */
-#define FIRMWARE_ZERO_RAW_MQ5 111u
 /** @brief Gain of the MQ-5 channel, Q8: one raw LSB above the zero is 0.1 %LEL. @req REQ-FUN-003 */
 #define FIRMWARE_GAIN_Q8_MQ5 ((uint16_t)CALIB_GAIN_ONE)
 #endif
-/** @brief Zero offset of the MQ-2 channel, raw ADC (lowest clean-air value on the bench). @req REQ-FUN-003 */
-#define FIRMWARE_ZERO_RAW_MQ2 35u
 /** @brief Gain of the MQ-2 channel, Q8: one raw LSB above the zero is 0.1 %LEL. @req REQ-FUN-003 */
 #define FIRMWARE_GAIN_Q8_MQ2 ((uint16_t)CALIB_GAIN_ONE)
 
 /** @brief Number of gas channels. */
 #define FIRMWARE_CHANNELS 2u
+/* The zero offset of a channel is read from config_t.zero_raw at the same index. */
+#if (FIRMWARE_CHANNELS != CONFIG_CHANNELS) || (FIRMWARE_CHANNEL_MQ5 != CONFIG_CH_MQ5) || \
+    (FIRMWARE_CHANNEL_MQ2 != CONFIG_CH_MQ2)
+#error "The firmware channel indices must match the configuration zero offsets"
+#endif
 /* A PEAK log entry keeps the channel index in 4 bits (EVENTLOG_PEAK_CHANNEL_SHIFT). */
 #if FIRMWARE_CHANNELS > 16u
 #error "FIRMWARE_CHANNELS does not fit in the 4-bit channel field of a PEAK entry"
@@ -108,6 +111,14 @@
  * Derived from the log layout, so a larger log moves the counter with it.
  */
 #define FIRMWARE_ADDR_START_COUNT (EVENTLOG_ADDR_ENTRIES + (EVENTLOG_ENTRIES * EVENTLOG_ENTRY_SIZE))
+/* EEPROM layout (ADR-11): the log head follows copy B of the configuration, and
+ * the 2-byte start counter after the log fits in the EEPROM. */
+#if (CONFIG_ADDR_B + CONFIG_COPY_SIZE) != EVENTLOG_ADDR_HEAD
+#error "The event log head must start right after configuration copy B"
+#endif
+#if (FIRMWARE_ADDR_START_COUNT + 2u) > HAL_EEPROM_SIZE
+#error "The start counter does not fit in the EEPROM"
+#endif
 /** @brief Starts in a row that may end before FIRMWARE_STABLE_RUN_MS; the next one enters FAULT (REQ-SAF-011). */
 #define FIRMWARE_SHORT_STARTS_MAX 3u
 /** @brief Running time outside WARMUP after which the start counter is cleared, in milliseconds (REQ-SAF-011). */
