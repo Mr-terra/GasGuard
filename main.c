@@ -227,21 +227,16 @@ static const char *row_text(detector_state_t state, bool test, bool extended)
 }
 
 /**
- * @brief Refresh the display with the current state (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007).
+ * @brief Write to the LCD what changed since the last refresh (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007).
  *
  * Only what changed is written: the LCD is on a slow I2C bus, and every write
  * costs time inside the cycle. A failed write is retried on the next refresh.
- * The display is not safety-critical: its errors do not stop the watchdog.
  *
  * @param now_ms  Current time, for the blink of FAULT.
- * @return GG_OK.
  */
-static gg_status_t task_display(uint32_t now_ms)
+static void display_refresh(uint32_t now_ms)
 {
     detector_state_t state = firmware_state(&fw);
-    if (!display_present) {
-        return GG_OK;   /* No display: the detector runs without it (REQ-HMI-001 is logged at boot). */
-    }
     bool test = firmware_test_running(&fw);
     bool extended = firmware_warmup_extended(&fw);
     uint8_t red = 0u;
@@ -281,6 +276,23 @@ static gg_status_t task_display(uint32_t now_ms)
         }
     }
     shown.valid = true;
+}
+
+/**
+ * @brief Refresh the display with the current state (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007).
+ *
+ * With no display found at boot, nothing is written: the detector runs without
+ * it (the `DISPLAY` event is logged at boot). The display is not
+ * safety-critical: its errors do not stop the watchdog.
+ *
+ * @param now_ms  Current time, for the blink of FAULT.
+ * @return GG_OK.
+ */
+static gg_status_t task_display(uint32_t now_ms)
+{
+    if (display_present) {
+        display_refresh(now_ms);
+    }
     return GG_OK;
 }
 
