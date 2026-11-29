@@ -15,19 +15,30 @@ multimeter or the serial monitor (tools in
 | Step | What to check | Requirement |
 |---|---|---|
 | Watchdog timing | Bench image, `#h` (`tools\bench.ps1 -Command '#h'`), with no `log` dump running: reset about 500 ms after the last kick. Measured value = gap `BENCH HANG` to `BENCH BOOT`, minus the boot time printed; it reads the watchdog timeout plus less than 20 ms (start-up before the timer, about 3 ms of line length, USB and Windows latency). The watchdog oscillator itself is only accurate to about ±10 %. No reset in normal running | REQ-SAF-005 |
-| Stack watermark | Bench image: last number of the `BENCH` line after boot, after a minute, and after an alarm, a `log` dump and a MAINTENANCE; must stay above 64 bytes. The bench image has 109 more bytes of static RAM (811 against 702), so the product image has at least about 109 bytes more free stack than the value read (the bench calls also use some stack) | REQ-SAF-009 |
+| Stack watermark | Bench image: last number of the `BENCH` line after boot, after a minute, and after an alarm, a `log` dump and a MAINTENANCE; must stay above 64 bytes. The bench image has 120 more bytes of static RAM (851 against 731), so the product image has at least about 120 bytes more free stack than the value read (the bench calls also use some stack) | REQ-SAF-009 |
 | Buzzer patterns | 4 Hz in ALARM_2 and one beep every 5 s in FAULT were heard on Day 5, 1 Hz in ALARM_1 on 2026-11-27: all three confirmed | REQ-HMI-003 |
 | Bandgap | Raw value of the bandgap against AVcc (expected near 0xED at 4.75 V) | REQ-SAF-004 |
 | Watchdog reset cause | Bench image, after `#h`: the `RESET` entry of the log shows the watchdog cause (the bootloader can clear the reset flags first) | REQ-SAF-006 |
 | Display time | Bench image: third number of the `BENCH` line, after state changes (alarm, FAULT blink); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
 | Overrun detection | With the end time fix (`day-5-fix-overrun`): no `OVERRUN` in normal running over one hour; a cycle made longer on purpose (bench image, `#o`) logs `OVERRUN`, and three in a row (`#f`) give `FAULT 3` | REQ-SAF-008 |
-| Bandgap on USB alone | Image with REQ-SAF-004 of 2026-11-27, the board on USB without the jack: `BANDGAP` about 268 at 2 s, then `FAULT 1` (the power-ons by the jack and by the reset button passed on 2026-11-27) | REQ-SAF-004, FMEA F43 |
-| `cfg` command | Image with REQ-LOG-006: `cfg` answers `CFG 100 250 20 120 2` on a board that never stored a configuration (the defaults, as the `CONFIG 2` entry of the log); `cfg2` and `cf` answer `ERR` | REQ-LOG-006 |
-| Brown-out level | The author reads the extended fuse (`avrdude ... -U efuse:r:-:h`): FMEA F13 says BOD 4.3 V, but the board ran at about 4.2 V on USB without a reset; the Uno default is 2.7 V | FMEA F13, F52 |
+| Brown-out level | Bench image, `#b` (`tools\bench.ps1 -Command '#b'`): `BENCH EFUSE <fuse> <mV>`, the typical brown-out level in mV (0 when off); the datasheet range is 4.1 to 4.5 V for 4.3 V, 2.5 to 2.9 V for 2.7 V. FMEA F13 says BOD 4.3 V, but the board ran at about 4.2 V on USB without a reset; the Uno default is 2.7 V. avrdude through the bootloader cannot read it (0x0 on 2026-11-29) | FMEA F13, F52 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
 | All channels stuck | One night with both sensors in clean air: any FAULT `6` (stuck) ends by itself when a channel moves; no restart needed | REQ-SAF-003, REQ-SAF-007 |
 | Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (111 and 35). A value under an offset means a leak reads low by the gap: lower the offset (FMEA F45) | REQ-FUN-003 |
 | Calibration in the configuration | REQ-FUN-003 is **only partly met**: the zero offsets are compiled in (`FIRMWARE_ZERO_RAW_*`), not stored in the configuration, and the span is not checked with a reference gas. The trace shows code and tests for REQ-FUN-003, not this gap. Decision of the author (Day 5): v1.0 ships with the current compiled-in values; the values are changed later | REQ-FUN-003 |
+
+## v1.1 bench, session A: product image (2026-11-29)
+
+Firmware: `main` at `d99fd33`, product image (`gasguard.hex`). Commands sent
+with `tools\bench.ps1 -Command "<command>`n"` (it flushes the stray byte of the
+port first; `tools\monitor.ps1` only reads). Results given by the author.
+
+| Step | Result | Requirement |
+|---|---|---|
+| `cfg` command | **Pass**: `CFG 100 250 20 120 2` (the defaults, as the `CONFIG 2` entries of the log); `cf` and `cfg2` answer `ERR`; `STATUS 0 3 2 38 421 1` with the MQ-5 unplugged (raw 2, under the open-circuit limit) and `CHANNEL 0` logged at boot | REQ-LOG-006, REQ-LOG-005 |
+| Cold start, MQ-5 unplugged for more than 48 h | **Pass, extension not reached**: WARMUP 50.5 %LEL at 0 s, 20 %LEL at 60 s, 9.8 %LEL at 115 s, NORMAL at 120 s (`MODE 1` at 120 s), 8.9 %LEL at 125 s. Below AL1 at the end of the warm-up, so no extension, as REQ-ALM-007 asks. On 2026-11-19, after 2 days unplugged, the same sensor read 10.4 %LEL at 120 s: after two days the reading ends the warm-up right at AL1, on one side or the other, which is the case the extension covers (FMEA F04). The extension itself is shown with the potentiometer (2026-11-19, cases A to D) | REQ-ALM-006, REQ-ALM-007 |
+| Start on USB alone | **Pass, safe side**: 4.49 V measured between the Arduino 5V and GND pins. Log: `MODE 4` and `FAULT 1` at **0 s**, `CHANNEL 0` at 0 s, then `BANDGAP 259` at 2 s. The FAULT comes from the gas channels before the bandgap check: no channel is valid while the supply rises (REQ-SAF-007); the bandgap is first measured at 2 s, as REQ-SAF-004 asks, and reads out of tolerance (259, about 4.34 V at that moment). Its confirmation 1 s later is not seen, the detector being in FAULT already. The FAULT stays latched after the jack is plugged; one RESET gives WARMUP | REQ-SAF-004, REQ-SAF-007, FMEA F43 |
+| Brown-out level, by avrdude | **Not possible**: `avrdude -c arduino ... -U efuse:r:-:h` reads `0x0`. Optiboot does not read the fuses, so this is not the fuse value (with that bit at 0 it would wrongly decode as 4.3 V). Moved to the bench image, `#b` | FMEA F13 |
 
 ## Day 5 — buzzer, silence and bench supply (2026-11-27)
 

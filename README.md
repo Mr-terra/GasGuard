@@ -390,7 +390,9 @@ The bench image (`make avr-bench`, `gasguard_bench.hex`) measures what the host
 tests cannot: it prints `BENCH <uptime s> <longest cycle ms> <longest display ms>
 <free stack bytes>` every 10 s, and takes commands of a `#` and a letter: `#s`
 statistics now, `#o` one 150 ms cycle (OVERRUN), `#f` three in a row (FAULT 3),
-`#h` stops the loop right after a watchdog kick (watchdog reset). `flash.ps1`
+`#h` stops the loop right after a watchdog kick (watchdog reset), `#b` prints the
+extended fuse and its brown-out level (`BENCH EFUSE <fuse> <mV>`; the bootloader
+cannot read the fuses for avrdude). `flash.ps1`
 refuses it unless `-Bench` is given (FMEA F49). `make avr` never compiles the
 bench code. `tools\bench.ps1 -Port COM3 [-Command '#h'] [-Seconds 15]` prints each
 line with the PC time in ms; the watchdog timeout is the gap between
@@ -399,16 +401,16 @@ line with the PC time in ms; the watchdog timeout is the gap between
 ### Power-up order
 
 The USB port of the PC cannot supply the two gas sensor heaters: on USB alone
-the 5 V rail falls to about 4.2 V. The board's USB chip, on the other hand, is
+the 5 V rail falls to about 4.2 to 4.5 V. The board's USB chip, on the other hand, is
 not recognised by Windows when the 9 V jack is plugged in first. Start the
 board in this order:
 
 1. Plug the **USB cable** first. Windows finds the serial port (COMx). The
-   board starts on USB alone, sees its supply too low (`BANDGAP` about 268 in
-   the log) and enters **FAULT**. With the firmware since 2026-11-27 this is
-   expected at 2 s, confirmed 1 s later; this case is still to check on the
-   board (test report), the power-ons by the jack passed. That is the expected, safe reaction
-   (REQ-SAF-004): with 4.2 V the gas readings would be wrong.
+   board starts on USB alone and enters **FAULT** (`FAULT 1`) at once: while
+   the supply rises, no gas channel reads a valid value (REQ-SAF-007). At 2 s
+   the bandgap check also logs the low supply (`BANDGAP` about 259, 4.3 to
+   4.5 V; bench, 2026-11-29). That is the expected, safe reaction: with this
+   supply the gas readings would be wrong.
 2. Plug the **9 V jack**. The 5 V rail rises to about 5.1 V; the FAULT stays
    latched.
 3. Press the **RESET** button of the Arduino **once**. The board starts again
