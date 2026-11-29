@@ -594,6 +594,86 @@ static void test_hmi_unknown_state_sounds_the_buzzer_continuously(void)
     }
 }
 
+/* --- First row of the LCD (REQ-HMI-001, REQ-HMI-011, REQ-ALM-007, REQ-HMI-006) --- */
+
+/** @brief Text of the first row for these inputs; the call must succeed. */
+static const char *row_of(detector_state_t state, bool test, bool extended, bool recal)
+{
+    static char text[HMI_ROW_TEXT_MAX];
+    hmi_row_t row;
+
+    row.state = state;
+    row.test = test;
+    row.extended = extended;
+    row.recal = recal;
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_row_text(&row, text, HMI_ROW_TEXT_MAX));
+    return text;
+}
+
+/* @verifies REQ-HMI-001 */
+static void test_hmi_row_shows_each_state(void)
+{
+    TEST_ASSERT_EQUAL_STRING("WARMUP", row_of(DET_STATE_WARMUP, false, false, false));
+    TEST_ASSERT_EQUAL_STRING("NORMAL", row_of(DET_STATE_NORMAL, false, false, false));
+    TEST_ASSERT_EQUAL_STRING("ALARM 1", row_of(DET_STATE_ALARM_1, false, false, false));
+    TEST_ASSERT_EQUAL_STRING("ALARM 2", row_of(DET_STATE_ALARM_2, false, false, false));
+    TEST_ASSERT_EQUAL_STRING("FAULT", row_of(DET_STATE_FAULT, false, false, false));
+    TEST_ASSERT_EQUAL_STRING("MAINT", row_of(DET_STATE_MAINTENANCE, false, false, false));
+}
+
+/* @verifies REQ-HMI-011 */
+static void test_hmi_row_shows_recal_next_to_normal(void)
+{
+    TEST_ASSERT_EQUAL_STRING("NORMAL RECAL", row_of(DET_STATE_NORMAL, false, false, true));
+}
+
+/* @verifies REQ-HMI-011 */
+static void test_hmi_row_hides_recal_in_the_alarms_and_in_fault(void)
+{
+    /* The alarm or the fault is what the operator must read: RECAL never hides it. */
+    TEST_ASSERT_EQUAL_STRING("ALARM 1", row_of(DET_STATE_ALARM_1, false, false, true));
+    TEST_ASSERT_EQUAL_STRING("ALARM 2", row_of(DET_STATE_ALARM_2, false, false, true));
+    TEST_ASSERT_EQUAL_STRING("FAULT", row_of(DET_STATE_FAULT, false, false, true));
+}
+
+/* @verifies REQ-HMI-011 */
+static void test_hmi_row_shows_recal_only_next_to_normal(void)
+{
+    /* Near misses: WARMUP and MAINT keep their own text; the functional test shows TEST. */
+    TEST_ASSERT_EQUAL_STRING("WARMUP", row_of(DET_STATE_WARMUP, false, false, true));
+    TEST_ASSERT_EQUAL_STRING("MAINT", row_of(DET_STATE_MAINTENANCE, false, false, true));
+    TEST_ASSERT_EQUAL_STRING("TEST", row_of(DET_STATE_NORMAL, true, false, true));
+}
+
+/* @verifies REQ-ALM-007 REQ-HMI-006 */
+static void test_hmi_row_shows_the_test_and_the_warm_up_extension(void)
+{
+    TEST_ASSERT_EQUAL_STRING("TEST", row_of(DET_STATE_NORMAL, true, false, false));
+    TEST_ASSERT_EQUAL_STRING("WARMUP +1 MIN", row_of(DET_STATE_WARMUP, false, true, false));
+    /* The test wins over the extension, as before. */
+    TEST_ASSERT_EQUAL_STRING("TEST", row_of(DET_STATE_WARMUP, true, true, false));
+}
+
+/* @verifies REQ-HMI-001 */
+static void test_hmi_row_of_an_unknown_state_reads_fault(void)
+{
+    TEST_ASSERT_EQUAL_STRING("FAULT", row_of((detector_state_t)42, false, false, true));
+}
+
+/* @verifies REQ-HMI-001 REQ-NFR-002 */
+static void test_hmi_row_rejects_null_and_a_short_buffer(void)
+{
+    char text[HMI_ROW_TEXT_MAX];
+    hmi_row_t row = { .state = DET_STATE_NORMAL, .test = false, .extended = false, .recal = true };
+
+    TEST_ASSERT_EQUAL_UINT32(17u, HMI_ROW_TEXT_MAX);
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_row_text(NULL, text, HMI_ROW_TEXT_MAX));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_row_text(&row, NULL, HMI_ROW_TEXT_MAX));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, hmi_row_text(&row, text, HMI_ROW_TEXT_MAX - 1u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_row_text(&row, text, HMI_ROW_TEXT_MAX));
+    TEST_ASSERT_EQUAL_STRING("NORMAL RECAL", text);
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -639,5 +719,12 @@ int main(void)
     RUN_TEST(test_hmi_long_press_is_timed_from_its_own_start);
     RUN_TEST(test_hmi_format_lel_writes_nothing_after_its_terminator);
     RUN_TEST(test_hmi_unknown_state_sounds_the_buzzer_continuously);
+    RUN_TEST(test_hmi_row_shows_each_state);
+    RUN_TEST(test_hmi_row_shows_recal_next_to_normal);
+    RUN_TEST(test_hmi_row_hides_recal_in_the_alarms_and_in_fault);
+    RUN_TEST(test_hmi_row_shows_recal_only_next_to_normal);
+    RUN_TEST(test_hmi_row_shows_the_test_and_the_warm_up_extension);
+    RUN_TEST(test_hmi_row_of_an_unknown_state_reads_fault);
+    RUN_TEST(test_hmi_row_rejects_null_and_a_short_buffer);
     return UNITY_END();
 }

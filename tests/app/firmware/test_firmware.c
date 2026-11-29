@@ -2627,6 +2627,195 @@ static void test_firmware_config_rejects_null(void)
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, firmware_config(&fw, NULL));
 }
 
+/* --- Zero offset out of date (REQ-FUN-007, REQ-HMI-011) --- */
+
+/** @brief MQ-5 raw value 6 LSB under its zero: more than the 5 LSB margin. */
+#define MQ5_ZERO_LOW_RAW ((uint16_t)(CONFIG_ZERO_MQ5_DEFAULT - 6u))
+/** @brief MQ-2 raw value 6 LSB under its zero. */
+#define MQ2_ZERO_LOW_RAW ((uint16_t)(CONFIG_ZERO_MQ2_DEFAULT - 6u))
+/** @brief Samples in one hour at 100 ms. */
+#define HOUR_TICKS 36000u
+/** @brief Samples in one minute at 100 ms. */
+#define MINUTE_TICKS 600u
+
+/** @brief Set the raw value of each gas channel. */
+static void set_raw_each(uint16_t mq5, uint16_t mq2)
+{
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, mq5));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, mq2));
+}
+
+/** @brief Argument of the first ZERO_LOW entry of a channel; UINT32_MAX when there is none. */
+static uint32_t zero_low_arg_of(uint8_t ch)
+{
+    eventlog_entry_t entry;
+    uint8_t slot;
+    uint32_t arg = UINT32_MAX;
+
+    for (slot = 0u; (slot < EVENTLOG_ENTRIES) && (arg == UINT32_MAX); slot++) {
+        if ((eventlog_read_slot(slot, &entry) == GG_OK) && (entry.code == EVENTLOG_ZERO_LOW)
+            && (((uint32_t)entry.arg >> EVENTLOG_PEAK_CHANNEL_SHIFT) == ch)) {
+            arg = entry.arg;
+        }
+    }
+    return arg;
+}
+
+/** @brief Run until the first ZERO_LOW is logged, at most max_ticks; returns the ticks run. */
+static uint32_t ticks_until_zero_low(uint32_t max_ticks)
+{
+    uint32_t n = 0u;
+
+    while ((n < max_ticks) && (count_entries(EVENTLOG_ZERO_LOW, ANY_ARG) == 0u)) {
+        fw_tick(false, false);
+        n++;
+    }
+    return n;
+}
+
+/* @verifies REQ-FUN-007 */
+static void test_firmware_mq5_under_its_zero_for_one_hour_logs_zero_low_once(void)
+{
+    uint32_t arg;
+
+    boot_defaults();
+    set_raw_each(MQ5_ZERO_LOW_RAW, CONFIG_ZERO_MQ2_DEFAULT);
+    /* Warm-up, then 1 h less 1 s under the zero: nothing yet. */
+    fw_ticks(WARMUP_TICKS + HOUR_TICKS - 10u, false, false);
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    fw_ticks(20u, false, false);
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    arg = zero_low_arg_of(FIRMWARE_CHANNEL_MQ5);
+    TEST_ASSERT_EQUAL_UINT32(MQ5_ZERO_LOW_RAW, arg & EVENTLOG_PEAK_VALUE_MASK);
+    /* Another hour under the zero: still one entry (once per channel per boot). */
+    fw_ticks(HOUR_TICKS + MINUTE_TICKS, false, false);
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    assert_uptimes_not_after(now_test);
+}
+
+/* @verifies REQ-FUN-007 */
+static void test_firmware_mq2_under_its_zero_logs_zero_low_with_its_channel(void)
+{
+    uint32_t arg;
+
+    boot_defaults();
+    set_raw_each(CONFIG_ZERO_MQ5_DEFAULT, MQ2_ZERO_LOW_RAW);
+    fw_ticks(WARMUP_TICKS + HOUR_TICKS + 10u, false, false);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, zero_low_arg_of(FIRMWARE_CHANNEL_MQ5));
+    arg = zero_low_arg_of(FIRMWARE_CHANNEL_MQ2);
+    TEST_ASSERT_EQUAL_UINT32(((uint32_t)FIRMWARE_CHANNEL_MQ2 << EVENTLOG_PEAK_CHANNEL_SHIFT) | MQ2_ZERO_LOW_RAW, arg);
+}
+
+/* @verifies REQ-FUN-007 */
+static void test_firmware_five_lsb_under_the_zero_logs_nothing(void)
+{
+    /* Limit: 5 LSB under both zeros for two hours is not "more than 5". */
+    boot_defaults();
+    set_raw_each((uint16_t)(CONFIG_ZERO_MQ5_DEFAULT - 5u), (uint16_t)(CONFIG_ZERO_MQ2_DEFAULT - 5u));
+    fw_ticks(WARMUP_TICKS + (2u * HOUR_TICKS), false, false);
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    TEST_ASSERT_FALSE(firmware_recal(&fw));
+}
+
+/* @verifies REQ-FUN-007 */
+static void test_firmware_zero_low_hour_starts_after_the_warm_up(void)
+{
+    /* Under the zero from the start: the warm-up does not count, the hour starts at its end. */
+    boot_defaults();
+    set_raw_each(MQ5_ZERO_LOW_RAW, CONFIG_ZERO_MQ2_DEFAULT);
+    fw_ticks(HOUR_TICKS + 10u, false, false);
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    fw_ticks(WARMUP_TICKS, false, false);
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+}
+
+/* @verifies REQ-FUN-007 REQ-SAF-002 */
+static void test_firmware_open_channel_never_logs_zero_low(void)
+{
+    /* False positive: an open MQ-5 reads near 0, under its zero, but it is a channel
+     * fault, not clean air below the zero. The MQ-2 stays valid at its zero. */
+    boot_defaults();
+    set_raw_each(3u, CONFIG_ZERO_MQ2_DEFAULT);
+    fw_ticks(WARMUP_TICKS + (2u * HOUR_TICKS), false, false);
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CHANNEL_FAULT, (uint16_t)FIRMWARE_CHANNEL_MQ5));
+}
+
+/* @verifies REQ-FUN-007 REQ-SAF-003 */
+static void test_firmware_stuck_channel_under_its_zero_still_logs_zero_low(void)
+{
+    /* A frozen value in calm air is left out of the detection (stuck), but it is a
+     * real reading: under the zero for an hour, it still reports (ADR-9). */
+    boot_defaults();
+    set_raw_each(MQ5_ZERO_LOW_RAW, CONFIG_ZERO_MQ2_DEFAULT);
+    fw_ticks(WARMUP_TICKS + HOUR_TICKS + 10u, false, false);
+    TEST_ASSERT_TRUE(count_entries(EVENTLOG_CHANNEL_FAULT, (uint16_t)FIRMWARE_CHANNEL_MQ5) >= 1u);
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+}
+
+/* @verifies REQ-FUN-007 REQ-SAF-008 */
+static void test_firmware_both_channels_log_zero_low_in_two_samples_not_one(void)
+{
+    /* Both channels reach their hour in the same sample: one entry per sample, so the
+     * EEPROM time of a sample does not grow by two entries (FMEA F47). */
+    boot_defaults();
+    set_raw_each(MQ5_ZERO_LOW_RAW, MQ2_ZERO_LOW_RAW);
+    TEST_ASSERT_TRUE(ticks_until_zero_low(WARMUP_TICKS + HOUR_TICKS + 100u) < (WARMUP_TICKS + HOUR_TICKS + 100u));
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    fw_tick(false, false);
+    TEST_ASSERT_EQUAL_UINT8(2u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    TEST_ASSERT_NOT_EQUAL(UINT32_MAX, zero_low_arg_of(FIRMWARE_CHANNEL_MQ5));
+    TEST_ASSERT_NOT_EQUAL(UINT32_MAX, zero_low_arg_of(FIRMWARE_CHANNEL_MQ2));
+}
+
+/* @verifies REQ-FUN-007 REQ-HMI-011 */
+static void test_firmware_recal_is_set_by_zero_low_and_cleared_by_a_new_boot(void)
+{
+    boot_defaults();
+    TEST_ASSERT_FALSE(firmware_recal(&fw));
+    set_raw_each(MQ5_ZERO_LOW_RAW, CONFIG_ZERO_MQ2_DEFAULT);
+    fw_ticks(WARMUP_TICKS + HOUR_TICKS - 10u, false, false);
+    TEST_ASSERT_FALSE(firmware_recal(&fw));
+    fw_ticks(20u, false, false);
+    TEST_ASSERT_TRUE(firmware_recal(&fw));
+    /* Not stored: a new boot clears it until the hour is seen again (REQ-HMI-011). */
+    boot_defaults();
+    TEST_ASSERT_FALSE(firmware_recal(&fw));
+    TEST_ASSERT_FALSE(firmware_recal(NULL));
+}
+
+/* @verifies REQ-FUN-007 REQ-HMI-011 */
+static void test_firmware_zero_low_changes_neither_the_state_nor_the_relay(void)
+{
+    uint32_t i;
+    bool relay_before = false;
+    bool relay_after = false;
+
+    /* The values move by 2 LSB every sample, so no channel is stuck and the
+     * detector stays in NORMAL; the hour under the zero only warns. */
+    boot_defaults();
+    for (i = 0u; i < (WARMUP_TICKS + HOUR_TICKS - 10u); i++) {
+        uint16_t jitter = (uint16_t)((i % 2u) * 2u);
+
+        set_raw_each((uint16_t)(MQ5_ZERO_LOW_RAW - 2u + jitter), (uint16_t)(CONFIG_ZERO_MQ2_DEFAULT + jitter));
+        fw_tick(false, false);
+    }
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_relay_energised(&fw, &relay_before));
+    for (i = 0u; i < 20u; i++) {
+        uint16_t jitter = (uint16_t)((i % 2u) * 2u);
+
+        set_raw_each((uint16_t)(MQ5_ZERO_LOW_RAW - 2u + jitter), (uint16_t)(CONFIG_ZERO_MQ2_DEFAULT + jitter));
+        fw_tick(false, false);
+    }
+    TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
+    TEST_ASSERT_TRUE(firmware_recal(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_relay_energised(&fw, &relay_after));
+    TEST_ASSERT_TRUE(relay_before);
+    TEST_ASSERT_TRUE(relay_after);
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -2752,5 +2941,14 @@ int main(void)
     RUN_TEST(test_firmware_config_reports_the_defaults_and_their_source);
     RUN_TEST(test_firmware_config_reports_the_stored_values_and_the_copy_used);
     RUN_TEST(test_firmware_config_rejects_null);
+    RUN_TEST(test_firmware_mq5_under_its_zero_for_one_hour_logs_zero_low_once);
+    RUN_TEST(test_firmware_mq2_under_its_zero_logs_zero_low_with_its_channel);
+    RUN_TEST(test_firmware_five_lsb_under_the_zero_logs_nothing);
+    RUN_TEST(test_firmware_zero_low_hour_starts_after_the_warm_up);
+    RUN_TEST(test_firmware_open_channel_never_logs_zero_low);
+    RUN_TEST(test_firmware_stuck_channel_under_its_zero_still_logs_zero_low);
+    RUN_TEST(test_firmware_both_channels_log_zero_low_in_two_samples_not_one);
+    RUN_TEST(test_firmware_recal_is_set_by_zero_low_and_cleared_by_a_new_boot);
+    RUN_TEST(test_firmware_zero_low_changes_neither_the_state_nor_the_relay);
     return UNITY_END();
 }
