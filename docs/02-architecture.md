@@ -85,7 +85,7 @@ code, so they use the `HW-` prefix instead of `REQ-`.
 | HW-002 | The second signal wire of each Grove cable shall be left unconnected and insulated. |
 | HW-003 | No more than 2 MQ sensors shall be powered from the board at the same time. |
 | HW-005 | The temperature input (A3) shall have a pull-down resistor to GND on the Arduino side of the cable, so that an unplugged sensor reads 0 (1 MΩ, FMEA F48). |
-| HW-006 | The extended fuse of the ATmega328P shall set the brown-out level to 4.3 V (`efuse = 0xFC`, BODLEVEL `0b100`). It is written once with an ISP programmer (the bootloader cannot write fuses) and checked with `#b` in the bench image (FMEA F13). **Approved by the author on 2026-11-29, not yet applied**: no ISP programmer on the bench; the board still has the Uno default, 2.7 V (`BENCH EFUSE 253 2700`). |
+| HW-006 | The extended fuse of the ATmega328P shall set the brown-out level to 4.3 V (`efuse = 0xFC`, BODLEVEL `0b100`). It is written once with an ISP programmer (the bootloader cannot write fuses) and checked with `#b` in the bench image (FMEA F13). **Approved by the author on 2026-11-29, planned for version 2** (PLAN.md): no ISP programmer on the bench; the board still has the Uno default, 2.7 V (`BENCH EFUSE 253 2700`). |
 
 **Proposed, not yet approved (Day 5 review, FMEA F21), HW-004:** the relay
 input (SIG of the relay module) should have a 10 kΩ pull-down to GND. While the

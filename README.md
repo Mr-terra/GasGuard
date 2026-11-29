@@ -507,6 +507,8 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
 - Hardware-in-the-loop test with a second board.
 - Brown-out level at 4.3 V, written with an ISP programmer (HW-006, FMEA F13),
   and optionally checked at boot.
+- Reset cause from a bootloader that passes MCUSR to the firmware, so the log
+  tells watchdog and brown-out resets apart (REQ-SAF-006).
 
 ## Known limitations
 
@@ -561,10 +563,11 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
 - **The brown-out level is still 2.7 V** (Uno default, read with `#b`). HW-006
   asks for 4.3 V, which needs an ISP programmer; until then, between about
   3.8 V and 2.7 V the MCU can run outside its 16 MHz range and nothing detects
-  it (FMEA F13, accepted provisionally by the author).
+  it (FMEA F13, accepted provisionally by the author; planned for version 2).
 - **The log cannot tell a watchdog reset from a button reset**: the Optiboot
   bootloader clears the reset flags before the firmware starts, so every start
-  reads `RESET 4` (unknown) (REQ-SAF-006, bench 2026-11-29).
+  reads `RESET 4` (unknown) (REQ-SAF-006, bench 2026-11-29). Planned for
+  version 2.
 - **The configuration cannot be changed in the field.** `cfg` only shows it
   (REQ-LOG-006); no command writes it, so a new threshold needs a new image.
 

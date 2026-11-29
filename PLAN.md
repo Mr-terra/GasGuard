@@ -79,6 +79,7 @@ shown to the author before the code.
 Modbus RTU over UART (industrial standard), MQ7 CO channel with heater cycling,
 PC simulator with plots, low-power mode, HIL test with a second board.
 - [ ] Brown-out at 4.3 V: write only the extended fuse (`efuse = 0xFC`) with an ISP programmer, read back with `#b` (`BENCH EFUSE 252 4300`); FMEA F13 then goes from 30 to 15 (HW-006, decided by the author on 2026-11-29)
+- [ ] Reset cause in the log: Optiboot clears MCUSR, so every start reads `RESET 4`; write a bootloader that passes MCUSR in r2 (same ISP programmer) and read it in `hal/reset_cause/reset_cause_avr.c`, so watchdog and brown-out resets are logged (REQ-SAF-006, bench 2026-11-29)
 - [ ] Option: check at boot that the brown-out level is 4.3 V and enter FAULT otherwise (REQ-SAF-012, text to write and approve; only after the fuse is written, or the board starts in FAULT)
 
 ---
