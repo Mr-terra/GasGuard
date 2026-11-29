@@ -196,12 +196,14 @@ Send `cfg` (with a newline). The answer is one line with the configuration in
 use (REQ-LOG-006):
 
 ```
-CFG <AL1> <AL2> <hysteresis> <warm-up s> <source>
-CFG 100 250 20 120 2
+CFG <AL1> <AL2> <hysteresis> <warm-up s> <MQ-5 zero> <MQ-2 zero> <source>
+CFG 100 250 20 120 111 35 2
 ```
 
 - `AL1`, `AL2`, `hysteresis`: in 0.1 %LEL (100 is 10 %LEL).
 - `warm-up s`: the warm-up time in seconds.
+- `MQ-5 zero`, `MQ-2 zero`: the zero offsets in use, raw ADC counts (the
+  defaults are 111 and 35, the bench values).
 - `source`: 0 copy A, 1 copy B (copy A was damaged), 2 the compiled-in
   defaults (no valid copy), as in the `CONFIG` entries of the log.
 
@@ -493,7 +495,7 @@ Accepted deviations from the coding standard are listed in
 - Bandgap measured 2 s after the start and confirmed 1 s later (REQ-SAF-004).
 - Simulation potentiometer reading 0 to 100 %LEL between its end stops.
 - Mutation testing with Mull on twelve modules, every survivor triaged.
-- `cfg` command: the configuration in use and its source, read only (REQ-LOG-006).
+- `cfg` command: the configuration in use, with the zero offsets since Day 6, and its source, read only (REQ-LOG-006).
 
 **Day 6 (planned)**: zero offsets calibrated on the board itself, stored in the
 configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN.md)).

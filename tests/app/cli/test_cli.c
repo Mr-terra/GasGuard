@@ -295,7 +295,7 @@ static void test_cli_line_of_the_maximum_length_is_refused_and_does_not_overflow
 }
 
 /* @verifies REQ-LOG-004 */
-static void test_cli_full_log_dumps_all_111_entries_then_the_end_line(void)
+static void test_cli_full_log_dumps_all_110_entries_then_the_end_line(void)
 {
     uint8_t i;
     uint16_t lines = 0u;
@@ -314,7 +314,7 @@ static void test_cli_full_log_dumps_all_111_entries_then_the_end_line(void)
         }
     }
     TEST_ASSERT_FALSE(cli.dumping);
-    TEST_ASSERT_EQUAL_UINT16(EVENTLOG_ENTRIES + 1u, lines);   /* 111 entries and END. */
+    TEST_ASSERT_EQUAL_UINT16(EVENTLOG_ENTRIES + 1u, lines);   /* 110 entries and END. */
     TEST_ASSERT_EQUAL_STRING("END\r\n", capture);
 }
 
@@ -352,7 +352,7 @@ static void test_cli_set_status_rejects_null(void)
 /* @verifies REQ-LOG-006 */
 static void test_cli_cfg_prints_the_configuration_in_use(void)
 {
-    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
+    cli_config_t config = { .al1 = 100, .al2 = 250, .hysteresis = 20, .warmup_s = 120u, .zero_mq5 = 111u, .zero_mq2 = 35u, .source = 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
@@ -369,7 +369,7 @@ static void test_cli_cfg_before_any_configuration_prints_zeros(void)
 /* @verifies REQ-LOG-006 REQ-NFR-002 */
 static void test_cli_cfg_with_extra_text_is_refused_and_null_is_rejected(void)
 {
-    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
+    cli_config_t config = { .al1 = 100, .al2 = 250, .hysteresis = 20, .warmup_s = 120u, .zero_mq5 = 111u, .zero_mq2 = 35u, .source = 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cf"));
     TEST_ASSERT_EQUAL_STRING("ERR\r\n", capture);
@@ -384,7 +384,7 @@ static void test_cli_cfg_with_extra_text_is_refused_and_null_is_rejected(void)
 static void test_cli_cfg_and_status_each_print_their_own_line(void)
 {
     /* A near miss: `status` never answers with the configuration, nor `cfg` with the state. */
-    cli_config_t config = { 150, 300, 30, 60u, 120u, 40u, 0u };
+    cli_config_t config = { .al1 = 150, .al2 = 300, .hysteresis = 30, .warmup_s = 60u, .zero_mq5 = 120u, .zero_mq2 = 40u, .source = 0u };
     cli_status_t snap = { 1u, 64, 135u, 30u, 512u, true };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
@@ -402,8 +402,8 @@ static void test_cli_cfg_prints_the_widest_values_in_full_and_a_negative_one_as_
     /* Limits: the largest valid settings (AL2 60 %LEL, warm-up 600 s, zeros at their
      * ceilings 160 and 80), and a value below zero, which validation never lets
      * through, printed as 0 like `status`. */
-    cli_config_t widest = { 599, 600, 598, 600u, 160u, 80u, 1u };
-    cli_config_t negative = { -1, 250, 20, 120u, 111u, 35u, 2u };
+    cli_config_t widest = { .al1 = 599, .al2 = 600, .hysteresis = 598, .warmup_s = 600u, .zero_mq5 = 160u, .zero_mq2 = 80u, .source = 1u };
+    cli_config_t negative = { .al1 = -1, .al2 = 250, .hysteresis = 20, .warmup_s = 120u, .zero_mq5 = 111u, .zero_mq2 = 35u, .source = 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &widest));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
@@ -418,7 +418,7 @@ static void test_cli_cfg_prints_the_widest_values_in_full_and_a_negative_one_as_
 static void test_cli_cfg_prints_the_two_zero_offsets_in_channel_order(void)
 {
     /* MQ-5 first, then MQ-2: two different values, so a swap is seen; zero itself is printed. */
-    cli_config_t config = { 100, 250, 20, 120u, 0u, 79u, 0u };
+    cli_config_t config = { .al1 = 100, .al2 = 250, .hysteresis = 20, .warmup_s = 120u, .zero_mq5 = 0u, .zero_mq2 = 79u, .source = 0u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
@@ -430,7 +430,7 @@ static void test_cli_cfg_longest_line_is_printed_whole_with_its_line_end(void)
 {
     /* Limit: every field at the largest value its type holds, never a valid
      * configuration, still fits the output buffer with its line end. */
-    cli_config_t config = { INT16_MAX, INT16_MAX, INT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT8_MAX };
+    cli_config_t config = { .al1 = INT16_MAX, .al2 = INT16_MAX, .hysteresis = INT16_MAX, .warmup_s = UINT16_MAX, .zero_mq5 = UINT16_MAX, .zero_mq2 = UINT16_MAX, .source = UINT8_MAX };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("cfg"));
@@ -441,7 +441,7 @@ static void test_cli_cfg_longest_line_is_printed_whole_with_its_line_end(void)
 static void test_cli_cfg_answer_is_sent_again_when_the_transmit_buffer_was_full(void)
 {
     /* False negative: a refused write must not lose the answer for good. */
-    cli_config_t config = { 100, 250, 20, 120u, 111u, 35u, 2u };
+    cli_config_t config = { .al1 = 100, .al2 = 250, .hysteresis = 20, .warmup_s = 120u, .zero_mq5 = 111u, .zero_mq2 = 35u, .source = 2u };
 
     TEST_ASSERT_EQUAL_INT(GG_OK, cli_set_config(&cli, &config));
     refuse_next = 1u;
@@ -454,7 +454,7 @@ static void test_cli_cfg_answer_is_sent_again_when_the_transmit_buffer_was_full(
 /* @verifies REQ-LOG-004 */
 static void test_cli_poll_reports_ok_when_idle_and_over_unwritten_slots(void)
 {
-    /* One entry in a ring of 111: the dump skips 110 unwritten slots, and every
+    /* One entry in a ring of 110: the dump skips 109 unwritten slots, and every
      * step of it, like a poll with no dump, reports GG_OK. */
     uint16_t n;
     gg_status_t status = GG_OK;
@@ -520,7 +520,7 @@ int main(void)
     RUN_TEST(test_cli_command_after_a_refused_line_works);
     RUN_TEST(test_cli_command_that_starts_like_log_is_refused);
     RUN_TEST(test_cli_line_of_the_maximum_length_is_refused_and_does_not_overflow);
-    RUN_TEST(test_cli_full_log_dumps_all_111_entries_then_the_end_line);
+    RUN_TEST(test_cli_full_log_dumps_all_110_entries_then_the_end_line);
     RUN_TEST(test_cli_status_prints_the_largest_values_in_full);
     RUN_TEST(test_cli_status_shows_the_latest_snapshot_not_an_older_one);
     RUN_TEST(test_cli_set_status_rejects_null);

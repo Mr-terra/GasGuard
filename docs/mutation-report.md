@@ -142,7 +142,7 @@ Each survivor is either killed by a new test, or recorded below as
 
 | `app/cli` | `cli.c:205`, `:206`, `:416`, `:423` | the status of `cli_poll()` changed | Killed | `cli_poll_reports_ok_when_idle_and_over_unwritten_slots`: no test checked the status of a poll, idle or over the unwritten slots of the ring |
 | `app/cli` | `cli.c:406` | `len < 16` into `<=` when a byte is stored | Killed | `cli_bytes_past_the_line_limit_never_run_a_command`: the 17th byte would overwrite `len`, so a stray 0xFF after 16 bytes set the length back to 0 and a `log` typed next ran |
-| `app/cli` | `cli.c:57`, `:85` | output buffer and digit loop `<` into `<=` | Equivalent | The longest line is 35 bytes of 40, and a 32-bit value has 10 digits: the loop ends on its other condition first |
+| `app/cli` | `cli.c:57`, `:85` | output buffer and digit loop `<` into `<=` | Equivalent | The longest line is 45 bytes of 48 (35 of 40 before Day 6), and a 32-bit value has 10 digits: the loop ends on its other condition first |
 | `app/cli` | `cli.c:97` | output length set to 42 after a flush | Equivalent | The output buffer is local and not used after its flush |
 | `app/cli` | `cli.c:127` | code name lookup `<` into `<=` | Equivalent | `eventlog_read_slot()` returns only entries with a valid code, so the index is always in the table |
 | `app/cli` | `cli.c:237` | `i < len` into `<=` when a line is compared | Equivalent | The last check `i == len` refuses a line of another length, whatever the stale byte after it |
@@ -156,17 +156,17 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 |---|---|---|---|---|
 | `services/crc16` | 25 | 100 % | 100 % | 0 |
 | `app/channel_select` | 20 | 85 % | 95 % | 1 equivalent |
-| `app/cli` | 189 | 93 % (first run) | 95 % | 8 equivalent |
+| `app/cli` | 195 (Day 6) | 93 % (first run) | 95 % | 8 equivalent |
 | `services/scheduler` | 79 | 84 % | 94 % | 4 equivalent |
 | `app/detector` | 158 | 89 % | 93 % | 11 equivalent |
 | `app/hmi` | 140 | 85 % | 92 % | 10 equivalent |
 | `services/calib` | 46 | 89 % | 91 % | 4 equivalent |
-| `app/firmware` | 528 | 79 % (first run) | 90 % | 49 equivalent, 1 accepted |
+| `app/firmware` | 530 (Day 6) | 79 % (first run) | 90 % | 49 equivalent, 1 accepted |
 | `services/eventlog` | 97 | 90 % | 90 % | 9 equivalent |
 | `services/config` | 111 (Day 6) | 87 % | 90 % | 10 equivalent |
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
-| **Total** | **1561** | | **91 %** | **130 equivalent, 1 accepted** |
+| **Total** | **1569** | | **91 %** | **130 equivalent, 1 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus
@@ -184,3 +184,9 @@ are the equivalents and the accepted one already recorded in §3, at line
 numbers moved by the change (for example `config.c:192` `al1 <= 0` into `< 0`,
 was `:171`). For `eventlog.c:157` (`slot >= 110` into `>`), slot 110 would now
 start at address 1019 and end past the 1024-byte EEPROM: still equivalent.
+
+**Day 6, `cfg` with the zero offsets (2026-11-30).** `app/cli` 195 mutants, 8
+survivors (95 %); `app/firmware` 530, 50 (90 %). The new mutants (the two
+fields printed, their init, their copy in `firmware_config()`) are killed; the
+survivors are the recorded equivalents, `cli.c:357`, `:358` being the former
+`:353`, `:354`.

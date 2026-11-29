@@ -53,6 +53,8 @@ typedef struct {
     gg_conc_t al2;         /**< ALARM_2 threshold, 0.1 %LEL. */
     gg_conc_t hysteresis;  /**< ALARM_1 hysteresis, 0.1 %LEL. */
     uint16_t warmup_s;     /**< Warm-up time, seconds. */
+    uint16_t zero_mq5;     /**< Zero offset of the MQ-5 channel, raw ADC. */
+    uint16_t zero_mq2;     /**< Zero offset of the MQ-2 channel, raw ADC. */
     uint8_t source;        /**< Where it was loaded from, as in the CONFIG entries of the log: 0 copy A, 1 copy B, 2 defaults. */
 } cli_config_t;
 
@@ -81,8 +83,8 @@ gg_status_t cli_init(cli_t *cli);
  * @brief Take one received byte. A line end runs the command.
  *
  * `log` starts the dump; its lines come from cli_poll(). `status` answers at
- * once with the last snapshot. Any other line answers `ERR`. Carriage returns
- * are ignored.
+ * once with the last snapshot, `cfg` with the configuration in use. Any other
+ * line answers `ERR`. Carriage returns are ignored.
  *
  * @param cli    Parser state. Must not be NULL.
  * @param byte   Received byte.

@@ -27,8 +27,8 @@
 #include "common/gg_types/gg_types.h"
 #include "services/eventlog/eventlog.h"
 
-/** @brief Largest output line: a log line, or the STATUS line (35 bytes at most), with the line end. */
-#define CLI_OUT_MAX 40u
+/** @brief Largest output line, line end included: CFG 45 bytes, STATUS 38, a log entry 32 (every field at its type maximum). */
+#define CLI_OUT_MAX 48u
 
 /** @brief Size of the code name table: the last event code plus one (index 0 is unused). */
 #define CLI_CODE_NAMES ((uint8_t)EVENTLOG_CODE_LAST + 1u)
@@ -226,7 +226,7 @@ static gg_status_t start_dump(cli_t *cli)
  * @param cli   Parser state, with the finished line.
  * @param word  Command word, zero-terminated.
  * @return True when the line is exactly the word, no more, no less.
- * @req REQ-LOG-004 REQ-LOG-005
+ * @req REQ-LOG-004 REQ-LOG-005 REQ-LOG-006
  */
 static bool line_is(const cli_t *cli, const char *word)
 {
@@ -289,7 +289,7 @@ static gg_status_t print_status(const cli_status_t *status, cli_write_fn write)
 }
 
 /**
- * @brief Print the `cfg` line: "CFG <al1> <al2> <hysteresis> <warmup_s> <source>".
+ * @brief Print the `cfg` line: "CFG <al1> <al2> <hysteresis> <warmup_s> <zero_mq5> <zero_mq2> <source>".
  *
  * Validation (REQ-CFG-003) never lets a negative value through; one would print
  * as 0, as in the `status` line.
@@ -312,6 +312,10 @@ static gg_status_t print_config(const cli_config_t *config, cli_write_fn write)
     out_uint32(&out, non_negative(config->hysteresis));
     out_byte(&out, CLI_ASCII_SPACE);
     out_uint32(&out, config->warmup_s);
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, config->zero_mq5);
+    out_byte(&out, CLI_ASCII_SPACE);
+    out_uint32(&out, config->zero_mq2);
     out_byte(&out, CLI_ASCII_SPACE);
     out_uint32(&out, config->source);
     out_byte(&out, CLI_ASCII_CR);
@@ -362,6 +366,8 @@ gg_status_t cli_init(cli_t *cli)
         cli->config.al2 = 0;
         cli->config.hysteresis = 0;
         cli->config.warmup_s = 0u;
+        cli->config.zero_mq5 = 0u;
+        cli->config.zero_mq2 = 0u;
         cli->config.source = 0u;
     }
     return status;

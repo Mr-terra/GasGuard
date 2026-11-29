@@ -1140,6 +1140,8 @@ gg_status_t firmware_config(const firmware_t *fw, cli_config_t *out)
         out->al2 = fw->config.al2;
         out->hysteresis = fw->config.hysteresis;
         out->warmup_s = fw->config.warmup_s;
+        out->zero_mq5 = fw->config.zero_raw[CONFIG_CH_MQ5];
+        out->zero_mq2 = fw->config.zero_raw[CONFIG_CH_MQ2];
         out->source = (uint8_t)fw->config_source;
     }
     return status;
