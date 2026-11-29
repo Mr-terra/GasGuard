@@ -45,10 +45,11 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 |---|---|
 | REQ-FUN-001 | The firmware shall sample each gas sensor channel (MQ5 on A0, MQ2 on A1) every 100 ms. |
 | REQ-FUN-002 | The firmware shall filter each channel with the median of its last 3 raw samples, followed by a moving average over the last 8 medians. |
-| REQ-FUN-003 | The firmware shall convert the filtered value to %LEL using a per-channel linear calibration (zero offset + span) stored in configuration. |
+| REQ-FUN-003 | The firmware shall convert the filtered value to %LEL using a per-channel linear calibration: the zero offset stored in configuration, the span compiled in. *Decided by the author on 2026-11-29 for the bench hardware; to re-evaluate if the sensors or the MCU change (docs/02, ADR-10): no reference gas on the bench. A product calibrates the span with a certified reference gas at commissioning and at each periodic gas test.* |
 | REQ-FUN-004 | The firmware should apply a linear temperature compensation using the temperature sensor on A3, only when that sensor is valid: the read worked and the reading is between 0 and 50 °C. An unplugged sensor shall read as not valid. |
 | REQ-FUN-005 | The reported concentration shall be the **maximum** of the valid gas channels (conservative choice). |
 | REQ-FUN-006 | In simulation build mode, the potentiometer on A2 shall replace the MQ5 channel, so the full logic can be exercised without gas. |
+| REQ-FUN-007 | When the filtered raw value of a gas channel stays more than 5 LSB (0.5 %LEL) below its zero offset for 1 hour, the firmware shall log a `ZERO_LOW` event (channel and lowest raw value), once per channel per boot. |
 
 ## 5. Alarm requirements
 
@@ -97,6 +98,7 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 | REQ-HMI-008 | A touch on the touch sensor for ≥ 3 s in NORMAL shall enter MAINTENANCE, unless the concentration is at or above the ALARM_1 clear level (AL1 − hysteresis, 8.0 %LEL with the defaults): the request shall then be ignored. |
 | REQ-HMI-009 | In MAINTENANCE, the relay shall hold its last healthy state, alarms shall be shown but not output, and "MAINT" shall be displayed permanently. |
 | REQ-HMI-010 | MAINTENANCE shall end automatically after 10 minutes (no forgotten inhibition). |
+| REQ-HMI-011 | After a `ZERO_LOW` event, the LCD shall show `RECAL` on line 1 next to `NORMAL` until a calibration is accepted. The indicator shall not change the backlight colour or the buzzer, and shall not be shown in ALARM_1, ALARM_2 or FAULT. `RECAL` is not stored: after a reset it comes back once the condition of REQ-FUN-007 is met again. |
 
 ## 9. Configuration and storage
 
@@ -104,14 +106,14 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 |---|---|
 | REQ-CFG-001 | Configuration (thresholds, hysteresis, calibration, warm-up time) shall be stored in EEPROM in two copies (A and B), each protected by a CRC-16/CCITT-FALSE. |
 | REQ-CFG-002 | At boot, the firmware shall use the first valid copy, repair the other, and fall back to compiled-in safe defaults if both are invalid (and log it). |
-| REQ-CFG-003 | Configuration shall be validated (ranges, REQ-ALM-005) before use and before storage. |
+| REQ-CFG-003 | Configuration shall be validated (ranges, REQ-ALM-005, the zero offset ceilings of REQ-CAL-004) before use and before storage. |
 | REQ-CFG-004 | The default warm-up duration shall be 120 s (configurable 30–600 s). |
 
 ## 10. Event log
 
 | ID | Requirement |
 |---|---|
-| REQ-LOG-001 | The firmware shall record mode transitions, faults, resets, configuration events, and at the end of MAINTENANCE the highest reading of each sensor during it (record of the periodic gas test), in a ring buffer of 111 entries in EEPROM (the largest that fits in the 1 KB EEPROM). |
+| REQ-LOG-001 | The firmware shall record mode transitions, faults, resets, configuration events, and at the end of MAINTENANCE the highest reading of each sensor during it (record of the periodic gas test), in a ring buffer of 110 entries in EEPROM (the largest that fits in the 1 KB EEPROM with the zero offsets in the configuration; 111 before Day 6, change approved by the author on 2026-11-29). |
 | REQ-LOG-002 | Each entry shall contain an uptime timestamp (s), an event code, and a 16-bit argument, and shall be protected by a CRC-16. |
 | REQ-LOG-003 | The firmware shall write the log only on events (never periodically), to limit EEPROM wear. |
 | REQ-LOG-004 | The log shall be dumpable over UART (38400 baud, 8N1) on the command `log`. |
@@ -127,3 +129,16 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 | REQ-NFR-003 | The build shall be warning-free with `-Wall -Wextra -Werror` and the extra flags listed in the coding standard. |
 | REQ-NFR-004 | Unit test line coverage of the `app/` and `services/` layers shall be ≥ 90 %. |
 | REQ-NFR-005 | Flash usage shall stay ≤ 80 % and static RAM ≤ 60 % of the ATmega328P capacity. |
+
+## 12. Zero calibration
+
+The zero offsets are calibrated on the board, with no PC, in clean air. The
+calibration only proposes new offsets: the operator accepts them at the end.
+
+| ID | Requirement |
+|---|---|
+| REQ-CAL-001 | In NORMAL, holding the button and the touch sensor together for 5 s shall start a zero calibration, and the start shall be logged. While both are held, neither the functional test (REQ-HMI-006) nor MAINTENANCE (REQ-HMI-008) shall start. |
+| REQ-CAL-002 | During a calibration, which lasts 72 h, detection shall stay fully active with the stored offsets. Line 1 of the LCD shall show `CAL` and the hours left. The firmware shall keep the lowest filtered raw value of each channel. |
+| REQ-CAL-003 | The calibration shall be cancelled, the stored offsets kept and the cancellation logged with its reason, on: ALARM_1, ALARM_2, a latched FAULT, MAINTENANCE, or a channel excluded for an open circuit, a short circuit or a read error. A reset ends it without storing anything. *A channel out only because it is stuck, and the FAULT whose only cause is stuck channels (REQ-SAF-007), do not cancel it: with the MQ sensors a frozen value is clean calm air, the case being measured. Decided by the author on 2026-11-29 for the bench hardware; to re-evaluate if the sensors or the MCU change (docs/02, ADR-9).* |
+| REQ-CAL-004 | A new offset above the ceiling of its channel (MQ-5: 160 raw, MQ-2: 80 raw), or more than 30 raw away from the stored offset, shall be refused and logged; the stored offsets are kept. |
+| REQ-CAL-005 | At the end of the 72 h, the LCD shall show the old and new offsets of both channels for 10 min. A long press (≥ 3 s) within that time shall store the new offsets in the configuration (REQ-CFG-001), log them and clear `RECAL`; this long press shall not run the functional test. With no long press, nothing is stored and the timeout is logged. |

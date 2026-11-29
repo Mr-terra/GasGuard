@@ -1,8 +1,9 @@
-/* Unit tests for the event log: a 111-entry ring in EEPROM, one write per event (REQ-LOG-001..003). */
+/* Unit tests for the event log: a 110-entry ring in EEPROM, one write per event (REQ-LOG-001..003). */
 #include "unity.h"
 #include "common/gg_types/gg_types.h"
 #include "hal/eeprom/eeprom.h"
 #include "hal/eeprom/eeprom_fake.h"
+#include "services/config/config.h"
 #include "services/eventlog/eventlog.h"
 
 #include <stdint.h>
@@ -56,22 +57,34 @@ static void test_eventlog_append_stores_timestamp_code_and_argument(void)
 }
 
 /* @verifies REQ-LOG-001 */
-static void test_eventlog_ring_overwrites_the_oldest_entry_after_111_appends(void)
+static void test_eventlog_ring_overwrites_the_oldest_entry_after_110_appends(void)
 {
     eventlog_entry_t entry;
     uint8_t i;
 
-    /* The ring holds 111 entries: the largest that fits in the 1 KB EEPROM (REQ-LOG-001). */
-    TEST_ASSERT_EQUAL_UINT32(111u, EVENTLOG_ENTRIES);
-    for (i = 0u; i < 112u; i++) {
+    /* The ring holds 110 entries: the largest that fits in the 1 KB EEPROM with
+     * the zero offsets in the configuration (REQ-LOG-001, ADR-11). */
+    TEST_ASSERT_EQUAL_UINT32(110u, EVENTLOG_ENTRIES);
+    for (i = 0u; i < 111u; i++) {
         TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_test_append((uint32_t)i, EVENTLOG_FAULT, 0u));
     }
-    /* Append 111 went to slot 0, which held append 0: slot 0 now holds 111. */
+    /* Append 110 went to slot 0, which held append 0: slot 0 now holds 110. */
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(0u, &entry));
-    TEST_ASSERT_EQUAL_UINT32(111u, entry.uptime_s);
+    TEST_ASSERT_EQUAL_UINT32(110u, entry.uptime_s);
     /* Slot 1 still holds append 1. */
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_read_slot(1u, &entry));
     TEST_ASSERT_EQUAL_UINT32(1u, entry.uptime_s);
+}
+
+/* @verifies REQ-LOG-001 REQ-CFG-001 */
+static void test_eventlog_ring_starts_right_after_the_two_configuration_copies(void)
+{
+    /* The head follows copy B, the entries follow the head: no overlap with the configuration (ADR-11). */
+    TEST_ASSERT_EQUAL_UINT32(CONFIG_ADDR_B + CONFIG_COPY_SIZE, EVENTLOG_ADDR_HEAD);
+    TEST_ASSERT_EQUAL_UINT32(28u, EVENTLOG_ADDR_HEAD);
+    TEST_ASSERT_EQUAL_UINT32(29u, EVENTLOG_ADDR_ENTRIES);
+    /* The last entry ends at byte 1018, the 2-byte start counter that follows fits in 1 KB. */
+    TEST_ASSERT_EQUAL_UINT32(1019u, EVENTLOG_ADDR_ENTRIES + (EVENTLOG_ENTRIES * EVENTLOG_ENTRY_SIZE));
 }
 
 /* @verifies REQ-LOG-002 */
@@ -160,7 +173,7 @@ static void test_eventlog_corrupted_crc_bytes_are_detected(void)
 }
 
 /* @verifies REQ-LOG-001 */
-static void test_eventlog_head_wraps_to_zero_on_the_111th_append(void)
+static void test_eventlog_head_wraps_to_zero_on_the_110th_append(void)
 {
     uint8_t head = 0u;
     uint8_t i;
@@ -170,7 +183,7 @@ static void test_eventlog_head_wraps_to_zero_on_the_111th_append(void)
     }
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_head(&head));
     TEST_ASSERT_EQUAL_UINT8(EVENTLOG_ENTRIES - 1u, head);
-    TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_test_append(110u, EVENTLOG_FAULT, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_test_append(109u, EVENTLOG_FAULT, 0u));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_head(&head));
     TEST_ASSERT_EQUAL_UINT8(0u, head);
 }
@@ -279,14 +292,15 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_eventlog_head_starts_at_zero_after_reset);
     RUN_TEST(test_eventlog_append_stores_timestamp_code_and_argument);
-    RUN_TEST(test_eventlog_ring_overwrites_the_oldest_entry_after_111_appends);
+    RUN_TEST(test_eventlog_ring_overwrites_the_oldest_entry_after_110_appends);
+    RUN_TEST(test_eventlog_ring_starts_right_after_the_two_configuration_copies);
     RUN_TEST(test_eventlog_unwritten_slot_is_reported_invalid);
     RUN_TEST(test_eventlog_corrupted_entry_is_detected_by_its_checksum);
     RUN_TEST(test_eventlog_head_out_of_range_is_treated_as_zero);
     RUN_TEST(test_eventlog_rejects_unknown_codes_and_bad_arguments);
     RUN_TEST(test_eventlog_writes_only_when_an_event_is_appended);
     RUN_TEST(test_eventlog_corrupted_crc_bytes_are_detected);
-    RUN_TEST(test_eventlog_head_wraps_to_zero_on_the_111th_append);
+    RUN_TEST(test_eventlog_head_wraps_to_zero_on_the_110th_append);
     RUN_TEST(test_eventlog_first_and_last_codes_are_accepted);
     RUN_TEST(test_eventlog_refused_entry_writes_nothing);
     RUN_TEST(test_eventlog_failed_eeprom_write_is_reported_not_hidden);
