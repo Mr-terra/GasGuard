@@ -52,6 +52,12 @@ usable temperature effect (REQ-FUN-004, test report 2026-11-17).
 On a weaker supply the 5 V rail sagged by 0.25 V with one heater on (test
 report, Day 5). No more than two MQ modules on the board (HW-003).
 
+Brown-out level: HW-006 asks for 4.3 V (`efuse = 0xFC`). The board still has
+the Uno default, 2.7 V (read with `#b`, 2026-11-29), because writing a fuse
+needs an ISP programmer (a USBasp, or a second Arduino running the ArduinoISP
+example) on the 6-pin ICSP header of the Uno; the bootloader cannot do it.
+Once it is set, the board will not start on USB alone: plug the jack.
+
 ## 3. Tools
 
 | Tool | Use |

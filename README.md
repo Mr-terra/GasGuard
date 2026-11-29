@@ -524,8 +524,9 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
   board's USB chip is not recognised by Windows.
 - **No relay module is fitted.** The firmware drives the relay output (D5) as
   specified; on the bench only its pin level can be checked.
-- **Not yet checked on the board:** the stack watermark value, the D5 level at
-  reset and during the functional test, and the watchdog timing.
+- **Not yet checked on the board:** the stack watermark and the display time
+  after an alarm, and the D5 level at reset and during the functional test.
+  The watchdog timeout was measured at 570 ms (bench, 2026-11-29).
   The open steps are listed in
   [`docs/test-report.md`](docs/test-report.md).
 - **The `log` command needs a newline** (`\n`): a carriage return alone is ignored.
@@ -555,6 +556,13 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
   asks. The zero offsets are bench values (MQ-5 111, MQ-2 35, lowest clean air over 2.5 days) and the
   span is one LSB per 0.1 %LEL, not checked with a reference gas (FMEA F05, F45).
 - **Relay pull-down at reset** (FMEA F21) is proposed in docs/02, not yet fitted.
+- **The brown-out level is still 2.7 V** (Uno default, read with `#b`). HW-006
+  asks for 4.3 V, which needs an ISP programmer; until then, between about
+  3.8 V and 2.7 V the MCU can run outside its 16 MHz range and nothing detects
+  it (FMEA F13, accepted provisionally by the author).
+- **The log cannot tell a watchdog reset from a button reset**: the Optiboot
+  bootloader clears the reset flags before the firmware starts, so every start
+  reads `RESET 4` (unknown) (REQ-SAF-006, bench 2026-11-29).
 - **The configuration cannot be changed in the field.** `cfg` only shows it
   (REQ-LOG-006); no command writes it, so a new threshold needs a new image.
 
