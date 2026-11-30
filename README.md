@@ -74,6 +74,7 @@ process is the point:
 | Interface | LCD: state text (MAINT, TEST, `WARMUP +1 MIN` during the warm-up extension), backlight colour per state, amber blink in FAULT, concentration on line 2, rows filled with spaces (REQ-HMI-001, REQ-HMI-002) |
 | Interface | Maintenance mode from NORMAL by a 3 s touch (refused while the gas is at or above 8.0 %LEL, the ALARM_1 clear level), relay held, alarms not output, automatic exit after 10 minutes (REQ-HMI-008..010, FMEA F36) |
 | Interface | Gas test record: at the end of MAINTENANCE, the highest reading of each sensor is logged as `PEAK <channel> <peak in 0.1 %LEL>` (REQ-LOG-001) |
+| Diagnostics | Zero offset out of date: a filtered value more than 5 LSB under its zero for 1 h, outside the warm-up, logs `ZERO_LOW <channel> <lowest raw>` once per channel per boot, and the LCD shows `NORMAL RECAL` (hidden in the alarms and in FAULT); nothing in the detection changes (REQ-FUN-007, REQ-HMI-011, `services/zerowatch`) |
 | Interface | UART command line: `log` dumps the event log, one line per poll for the 64-byte transmit buffer (REQ-LOG-004); `status` prints the state, the concentration and the raw inputs in one line (REQ-LOG-005); `cfg` prints the configuration in use and its source, read only (REQ-LOG-006) |
 | Simulation | Potentiometer replaces the MQ-5 channel for bench tests (`GG_SIM_POT` build) |
 
@@ -94,7 +95,7 @@ lets the application logic run unchanged on a PC (ADR-3).
 │               maintenance, self-test                         │  pure C
 ├──────────────────────────────────────────────────────────────┤
 │ services/     filter, calibration, diagnostics, config,      │  no <avr/...>
-│               event log, CLI parser                          │  pure C
+│               event log, zero watch, CLI parser              │  pure C
 ├──────────────────────────────────────────────────────────────┤
 │ hal/          interfaces (.h only): adc, gpio, i2c, eeprom,  │
 │               timer, uart, wdt, reset cause                  │
@@ -165,6 +166,13 @@ Any state → FAULT   (all channels faulty, ADC fault, 3 overruns, stack low)
 | WARMUP, ALARM_1, MAINTENANCE | Yellow | ALARM_1: slow beep (1 Hz) |
 | ALARM_2 | Red | Fast beep (4 Hz) |
 | FAULT | Blinking amber | One beep every 5 s |
+
+Line 1 of the LCD shows the state. `NORMAL RECAL` means a zero offset is
+out of date (`ZERO_LOW` in the log): the clean-air reading of a sensor stayed
+more than 0.5 %LEL under its zero for an hour, so a leak would read low by that
+gap. It changes neither the backlight nor the buzzer, is not shown in an alarm
+or in FAULT, and is not stored: after a restart it comes back after the same
+hour. A calibration clears it (Day 6, planned).
 
 A short press (under 1 s) silences ALARM_1. ALARM_2 can be silenced for 60 s in
 total per alarm, from the first press: pressing again does not extend it. A long press (3 s or more) requests the ALARM_2 reset. In NORMAL, a

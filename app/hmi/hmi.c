@@ -11,9 +11,11 @@
  * counted from its first press (later presses do not extend it). Each
  * buzzer pattern is a phase of the time modulo its period: the buzzer sounds
  * in the first part of each period. The functional test is a fixed sequence of
- * six one-second steps, after which the caller returns to NORMAL.
+ * six one-second steps, after which the caller returns to NORMAL. The first row
+ * of the LCD is a fixed text per state, replaced by `TEST` or `WARMUP +1 MIN`,
+ * with `RECAL` added after `NORMAL` when a zero offset is out of date.
  *
- * @req REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007
+ * @req REQ-HMI-001 REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-011
  */
 #include <stddef.h>
 #include <stdbool.h>
@@ -298,6 +300,91 @@ gg_status_t hmi_format_lel(gg_conc_t conc, char *out, uint8_t size)
         uint16_t value = (conc < 0) ? 0u : (uint16_t)conc;
 
         format_lel_digits(value, out);
+    }
+    return status;
+}
+
+/**
+ * @brief Text of a detector state on the first row.
+ * @param state  Detector state.
+ * @return A zero-terminated text; `FAULT` for an unknown state.
+ */
+static const char *state_text(detector_state_t state)
+{
+    const char *text = "FAULT";
+
+    switch (state) {
+        case DET_STATE_WARMUP:
+            text = "WARMUP";
+            break;
+        case DET_STATE_NORMAL:
+            text = "NORMAL";
+            break;
+        case DET_STATE_ALARM_1:
+            text = "ALARM 1";
+            break;
+        case DET_STATE_ALARM_2:
+            text = "ALARM 2";
+            break;
+        case DET_STATE_FAULT:
+            text = "FAULT";
+            break;
+        case DET_STATE_MAINTENANCE:
+            text = "MAINT";
+            break;
+        default:
+            /* Not a state: the display says FAULT, the detector itself raises it. */
+            text = "FAULT";
+            break;
+    }
+    return text;
+}
+
+/**
+ * @brief Copy a zero-terminated text, then append another one (may be empty).
+ * @param out    Receives the text; HMI_ROW_TEXT_MAX bytes.
+ * @param first  First part.
+ * @param second Second part, or "".
+ */
+static void row_copy(char *out, const char *first, const char *second)
+{
+    uint8_t len = 0u;
+    uint8_t i = 0u;
+
+    while ((first[i] != '\0') && (len < (HMI_ROW_TEXT_MAX - 1u))) {
+        out[len] = first[i];
+        len++;
+        i++;
+    }
+    i = 0u;
+    while ((second[i] != '\0') && (len < (HMI_ROW_TEXT_MAX - 1u))) {
+        out[len] = second[i];
+        len++;
+        i++;
+    }
+    out[len] = '\0';
+}
+
+/**
+ * @brief Text of the first row: the test, the warm-up extension, or the state.
+ * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006
+ */
+gg_status_t hmi_row_text(const hmi_row_t *row, char *out, uint8_t size)
+{
+    gg_status_t status = GG_OK;
+
+    if ((row == NULL) || (out == NULL)) {
+        status = GG_ERR_NULL;
+    } else if (size < HMI_ROW_TEXT_MAX) {
+        status = GG_ERR_RANGE;
+    } else if (row->test) {
+        row_copy(out, "TEST", "");
+    } else if (row->extended) {
+        row_copy(out, "WARMUP +1 MIN", "");
+    } else if (row->recal && (row->state == DET_STATE_NORMAL)) {
+        row_copy(out, "NORMAL", " RECAL");
+    } else {
+        row_copy(out, state_text(row->state), "");
     }
     return status;
 }

@@ -29,6 +29,7 @@
 #include "services/diag/diag.h"
 #include "services/eventlog/eventlog.h"
 #include "services/filter/filter.h"
+#include "services/zerowatch/zerowatch.h"
 
 /** @brief ADC channels of the two gas sensors (docs/02-architecture.md §2). */
 #define FIRMWARE_CHANNEL_MQ5 0u
@@ -187,6 +188,9 @@ typedef struct {
     bool temp_valid;                         /**< The last temperature reading worked and is in its valid range. */
     config_t config;                         /**< Configuration loaded at boot, shown by the `cfg` command (REQ-LOG-006). */
     config_source_t config_source;           /**< Where it was loaded from: copy A, copy B or the defaults. */
+    uint16_t filtered_raw[FIRMWARE_CHANNELS]; /**< Filtered raw value of each channel at its last in-range reading (REQ-FUN-007). */
+    zerowatch_t zero_watch[FIRMWARE_CHANNELS]; /**< One zero offset watch per channel (REQ-FUN-007). */
+    bool recal;                              /**< A ZERO_LOW was logged since boot: the display shows RECAL (REQ-HMI-011). */
     uint32_t start_ms;                       /**< Time of the start: the start counter is cleared 60 s after the warm-up (REQ-SAF-011). */
     bool start_count_cleared;                /**< The start counter was cleared during this run. */
 } firmware_t;
@@ -338,6 +342,16 @@ gg_conc_t firmware_concentration(const firmware_t *fw);
 // DEV-05: service/driver/app API, called by app/, main.c and tests; cppcheck sees one caller at this stage
 // cppcheck-suppress misra-c2012-8.7
 bool firmware_warmup_extended(const firmware_t *fw);
+
+/**
+ * @brief Whether a zero offset is out of date (the display shows RECAL).
+ * @param fw  Firmware state.
+ * @return True once a ZERO_LOW was logged since boot; false if fw is NULL.
+ * @req REQ-HMI-011 REQ-FUN-007
+ */
+// DEV-05: service/driver/app API, called by app/, main.c and tests; cppcheck sees one caller at this stage
+// cppcheck-suppress misra-c2012-8.7
+bool firmware_recal(const firmware_t *fw);
 
 /**
  * @brief Whether the functional test is running (the display shows TEST).

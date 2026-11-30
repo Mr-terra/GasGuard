@@ -49,7 +49,7 @@ static bool step_one(uint16_t filtered, uint16_t zero, bool usable, uint32_t now
  * @brief Samples of one value every ZW_STEP_MS from from_ms up to, and including, to_ms.
  * @return The number of events reported.
  */
-static uint8_t run(uint16_t filtered, uint16_t zero, uint32_t from_ms, uint32_t to_ms, uint16_t *lowest)
+static uint8_t zw_run(uint16_t filtered, uint16_t zero, uint32_t from_ms, uint32_t to_ms, uint16_t *lowest)
 {
     uint8_t events = 0u;
     uint32_t t = from_ms;
@@ -72,7 +72,7 @@ static void test_zerowatch_six_lsb_under_the_zero_for_one_hour_reports_once(void
 
     TEST_ASSERT_EQUAL_UINT32(5u, ZEROWATCH_MARGIN_LSB);
     TEST_ASSERT_EQUAL_UINT32(3600000u, ZEROWATCH_HOLD_MS);
-    TEST_ASSERT_EQUAL_UINT8(1u, run(ZW_BELOW_6, ZW_ZERO, 0u, ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(1u, zw_run(ZW_BELOW_6, ZW_ZERO, 0u, ZEROWATCH_HOLD_MS, &lowest));
     TEST_ASSERT_EQUAL_UINT16(ZW_BELOW_6, lowest);
 }
 
@@ -82,7 +82,7 @@ static void test_zerowatch_five_lsb_under_the_zero_never_reports(void)
     uint16_t lowest = 0u;
 
     /* Limit: exactly 5 LSB under is not "more than 5". */
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_5, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_5, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
 }
 
 /* @verifies REQ-FUN-007 */
@@ -90,8 +90,8 @@ static void test_zerowatch_at_or_above_the_zero_never_reports(void)
 {
     uint16_t lowest = 0u;
 
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_ZERO, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
-    TEST_ASSERT_EQUAL_UINT8(0u, run(1023u, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_ZERO, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(1023u, ZW_ZERO, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
 }
 
 /* @verifies REQ-FUN-007 */
@@ -115,12 +115,12 @@ static void test_zerowatch_single_sample_or_short_dips_never_report(void)
 
     /* False positive: one sample under the zero, then clean air. */
     TEST_ASSERT_FALSE(step_one(0u, ZW_ZERO, true, 0u, &lowest));
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_ZERO, ZW_ZERO, ZW_STEP_MS, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_ZERO, ZW_ZERO, ZW_STEP_MS, 2u * ZEROWATCH_HOLD_MS, &lowest));
 
     /* Dips of 30 minutes, each followed by one sample back at the zero, for 3 h. */
     TEST_ASSERT_EQUAL_INT(GG_OK, zerowatch_init(&s_watch));
     for (dip = 0u; dip < 6u; dip++) {
-        events = (uint8_t)(events + run(ZW_BELOW_6, ZW_ZERO, t, t + (30u * ZW_MIN_MS), &lowest));
+        events = (uint8_t)(events + zw_run(ZW_BELOW_6, ZW_ZERO, t, t + (30u * ZW_MIN_MS), &lowest));
         t += (30u * ZW_MIN_MS) + ZW_STEP_MS;
         TEST_ASSERT_FALSE(step_one(ZW_ZERO, ZW_ZERO, true, t, &lowest));
         t += ZW_STEP_MS;
@@ -132,13 +132,13 @@ static void test_zerowatch_single_sample_or_short_dips_never_report(void)
 static void test_zerowatch_dip_that_returns_at_59_min_reports_one_hour_after_it_drops_again(void)
 {
     uint16_t lowest = 0u;
-    uint32_t again = 59u * ZW_MIN_MS + ZW_STEP_MS;
+    uint32_t again = (59u * ZW_MIN_MS) + ZW_STEP_MS;
 
     /* False negative: the hour restarts when the value comes back, then a full hour still reports. */
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_6, ZW_ZERO, 0u, 59u * ZW_MIN_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_6, ZW_ZERO, 0u, 59u * ZW_MIN_MS, &lowest));
     TEST_ASSERT_FALSE(step_one(ZW_ZERO, ZW_ZERO, true, again, &lowest));
     again += ZW_STEP_MS;
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_6, ZW_ZERO, again, again + ZEROWATCH_HOLD_MS - ZW_STEP_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_6, ZW_ZERO, again, again + ZEROWATCH_HOLD_MS - ZW_STEP_MS, &lowest));
     TEST_ASSERT_TRUE(step_one(ZW_BELOW_6, ZW_ZERO, true, again + ZEROWATCH_HOLD_MS, &lowest));
 }
 
@@ -147,28 +147,33 @@ static void test_zerowatch_reports_once_per_boot_and_init_arms_it_again(void)
 {
     uint16_t lowest = 0u;
 
-    TEST_ASSERT_EQUAL_UINT8(1u, run(ZW_BELOW_6, ZW_ZERO, 0u, 3u * ZEROWATCH_HOLD_MS, &lowest));
+    uint32_t back = 3u * ZEROWATCH_HOLD_MS;
+    uint32_t until = 5u * ZEROWATCH_HOLD_MS;
+
+    TEST_ASSERT_EQUAL_UINT8(1u, zw_run(ZW_BELOW_6, ZW_ZERO, 0u, back, &lowest));
     /* Back at the zero, then under it again for two hours: still no second event. */
-    TEST_ASSERT_FALSE(step_one(ZW_ZERO, ZW_ZERO, true, 3u * ZEROWATCH_HOLD_MS + ZW_STEP_MS, &lowest));
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_6, ZW_ZERO, 3u * ZEROWATCH_HOLD_MS + 2u * ZW_STEP_MS,
-                                    5u * ZEROWATCH_HOLD_MS + 2u * ZW_STEP_MS, &lowest));
+    back += ZW_STEP_MS;
+    TEST_ASSERT_FALSE(step_one(ZW_ZERO, ZW_ZERO, true, back, &lowest));
+    back += ZW_STEP_MS;
+    until += back;
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_6, ZW_ZERO, back, until, &lowest));
     /* A new boot (init) watches again. */
     TEST_ASSERT_EQUAL_INT(GG_OK, zerowatch_init(&s_watch));
-    TEST_ASSERT_EQUAL_UINT8(1u, run(ZW_BELOW_6, ZW_ZERO, 0u, ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(1u, zw_run(ZW_BELOW_6, ZW_ZERO, 0u, ZEROWATCH_HOLD_MS, &lowest));
 }
 
 /* @verifies REQ-FUN-007 */
 static void test_zerowatch_unusable_sample_restarts_the_hour(void)
 {
     uint16_t lowest = 0u;
-    uint32_t restart = 50u * ZW_MIN_MS + ZW_STEP_MS;
+    uint32_t restart = (50u * ZW_MIN_MS) + ZW_STEP_MS;
 
     /* A channel out for an open circuit reads near 0, under any zero: such a sample
      * never counts, and the hour starts again after it. */
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_6, ZW_ZERO, 0u, 50u * ZW_MIN_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_6, ZW_ZERO, 0u, 50u * ZW_MIN_MS, &lowest));
     TEST_ASSERT_FALSE(step_one(0u, ZW_ZERO, false, restart, &lowest));
     restart += ZW_STEP_MS;
-    TEST_ASSERT_EQUAL_UINT8(0u, run(ZW_BELOW_6, ZW_ZERO, restart, restart + ZEROWATCH_HOLD_MS - ZW_STEP_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(ZW_BELOW_6, ZW_ZERO, restart, restart + ZEROWATCH_HOLD_MS - ZW_STEP_MS, &lowest));
     TEST_ASSERT_TRUE(step_one(ZW_BELOW_6, ZW_ZERO, true, restart + ZEROWATCH_HOLD_MS, &lowest));
 }
 
@@ -215,12 +220,12 @@ static void test_zerowatch_zero_offsets_near_zero_never_underflow(void)
     uint16_t lowest = 0u;
 
     /* Limits: with a zero of 5 or less nothing can be more than 5 under it. */
-    TEST_ASSERT_EQUAL_UINT8(0u, run(0u, 0u, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(0u, 0u, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
     TEST_ASSERT_EQUAL_INT(GG_OK, zerowatch_init(&s_watch));
-    TEST_ASSERT_EQUAL_UINT8(0u, run(0u, 5u, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(0u, 5u, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
     /* A zero of 6 and a reading of 0: 6 under, it counts. */
     TEST_ASSERT_EQUAL_INT(GG_OK, zerowatch_init(&s_watch));
-    TEST_ASSERT_EQUAL_UINT8(1u, run(0u, 6u, 0u, ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(1u, zw_run(0u, 6u, 0u, ZEROWATCH_HOLD_MS, &lowest));
     TEST_ASSERT_EQUAL_UINT16(0u, lowest);
 }
 
@@ -230,9 +235,9 @@ static void test_zerowatch_largest_values_never_overflow(void)
     uint16_t lowest = 0u;
 
     /* Limits: a zero and a reading at the top of the type. */
-    TEST_ASSERT_EQUAL_UINT8(0u, run(UINT16_MAX, UINT16_MAX, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(0u, zw_run(UINT16_MAX, UINT16_MAX, 0u, 2u * ZEROWATCH_HOLD_MS, &lowest));
     TEST_ASSERT_EQUAL_INT(GG_OK, zerowatch_init(&s_watch));
-    TEST_ASSERT_EQUAL_UINT8(1u, run((uint16_t)(UINT16_MAX - 6u), UINT16_MAX, 0u, ZEROWATCH_HOLD_MS, &lowest));
+    TEST_ASSERT_EQUAL_UINT8(1u, zw_run((uint16_t)(UINT16_MAX - 6u), UINT16_MAX, 0u, ZEROWATCH_HOLD_MS, &lowest));
 }
 
 /* @verifies REQ-FUN-007 */

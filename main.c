@@ -101,41 +101,6 @@ static void wait_ms(uint32_t ms)
 }
 
 /**
- * @brief Text shown on the first row for a detector state (REQ-HMI-001).
- * @param state  Detector state.
- * @return A zero-terminated text.
- */
-static const char *state_text(detector_state_t state)
-{
-    const char *text = "FAULT";
-
-    switch (state) {
-        case DET_STATE_WARMUP:
-            text = "WARMUP";
-            break;
-        case DET_STATE_NORMAL:
-            text = "NORMAL";
-            break;
-        case DET_STATE_ALARM_1:
-            text = "ALARM 1";
-            break;
-        case DET_STATE_ALARM_2:
-            text = "ALARM 2";
-            break;
-        case DET_STATE_FAULT:
-            text = "FAULT";
-            break;
-        case DET_STATE_MAINTENANCE:
-            text = "MAINT";
-            break;
-        default:
-            text = "FAULT";
-            break;
-    }
-    return text;
-}
-
-/**
  * @brief Backlight colour for a detector state (REQ-HMI-002).
  *
  * NORMAL green; WARMUP, ALARM_1 and MAINTENANCE yellow; ALARM_2 red; FAULT amber.
@@ -173,9 +138,7 @@ static void state_colour(detector_state_t state, uint8_t *red, uint8_t *green, u
 /** @brief What the display shows now, so that only the changes are sent over I2C. */
 typedef struct {
     bool valid;                       /**< False until the first full refresh. */
-    bool test;                        /**< The functional test was shown. */
-    bool extended;                    /**< The warm-up extension was shown (REQ-ALM-007). */
-    detector_state_t state;           /**< State shown on the first row. */
+    char row[HMI_ROW_TEXT_MAX];       /**< Text shown on the first row. */
     uint8_t red;                      /**< Backlight red level shown. */
     uint8_t green;                    /**< Backlight green level shown. */
     uint8_t blue;                     /**< Backlight blue level shown. */
@@ -185,17 +148,18 @@ typedef struct {
 static display_shown_t shown;
 
 /**
- * @brief Compare two zero-terminated texts of at most HMI_LEL_TEXT_MAX bytes.
- * @param a  First text.
- * @param b  Second text.
+ * @brief Compare two zero-terminated texts of at most max bytes.
+ * @param a    First text.
+ * @param b    Second text.
+ * @param max  Size of the buffers.
  * @return true when they are equal.
  */
-static bool same_text(const char *a, const char *b)
+static bool same_text(const char *a, const char *b, uint8_t max)
 {
     uint8_t i = 0u;
     bool equal = true;
 
-    while ((i < HMI_LEL_TEXT_MAX) && equal) {
+    while ((i < max) && equal) {
         equal = (a[i] == b[i]);
         if ((a[i] == '\0') || (b[i] == '\0')) {
             break;
@@ -206,28 +170,22 @@ static bool same_text(const char *a, const char *b)
 }
 
 /**
- * @brief Text of the first row: the test, the warm-up extension, or the state.
- * @param state     Detector state.
- * @param test      The functional test is running.
- * @param extended  The warm-up is in its 60 s extension (REQ-ALM-007).
- * @return A zero-terminated text of at most 16 characters.
+ * @brief Copy a zero-terminated text of at most max bytes.
+ * @param dst  Destination, max bytes.
+ * @param src  Source text.
+ * @param max  Size of the buffers.
  */
-static const char *row_text(detector_state_t state, bool test, bool extended)
+static void copy_text(char *dst, const char *src, uint8_t max)
 {
-    const char *text = state_text(state);
+    uint8_t i;
 
-    if (test) {
-        text = "TEST";
-    } else if (extended) {
-        text = "WARMUP +1 MIN";
-    } else {
-        /* The state itself. */
+    for (i = 0u; i < max; i++) {
+        dst[i] = src[i];
     }
-    return text;
 }
 
 /**
- * @brief Write to the LCD what changed since the last refresh (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007).
+ * @brief Write to the LCD what changed since the last refresh (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007, REQ-HMI-011).
  *
  * Only what changed is written: the LCD is on a slow I2C bus, and every write
  * costs time inside the cycle. A failed write is retried on the next refresh.
@@ -237,8 +195,8 @@ static const char *row_text(detector_state_t state, bool test, bool extended)
 static void display_refresh(uint32_t now_ms)
 {
     detector_state_t state = firmware_state(&fw);
-    bool test = firmware_test_running(&fw);
-    bool extended = firmware_warmup_extended(&fw);
+    hmi_row_t row;
+    char row_text[HMI_ROW_TEXT_MAX] = { '\0' };   /* Every byte set: copy_text() copies them all. */
     uint8_t red = 0u;
     uint8_t green = 0u;
     uint8_t blue = 0u;
@@ -250,11 +208,15 @@ static void display_refresh(uint32_t now_ms)
         red = LEVEL_OFF;
         green = LEVEL_OFF;
     }
-    if (!shown.valid || (shown.test != test) || (shown.extended != extended) || (shown.state != state)) {
-        if (lcd_rgb_write_line(DISPLAY_ROW_STATE, row_text(state, test, extended)) == GG_OK) {
-            shown.test = test;
-            shown.extended = extended;
-            shown.state = state;
+    row.state = state;
+    row.test = firmware_test_running(&fw);
+    row.extended = firmware_warmup_extended(&fw);
+    row.recal = firmware_recal(&fw);
+    if (hmi_row_text(&row, row_text, HMI_ROW_TEXT_MAX) == GG_OK) {
+        if (!shown.valid || !same_text(shown.row, row_text, HMI_ROW_TEXT_MAX)) {
+            if (lcd_rgb_write_line(DISPLAY_ROW_STATE, row_text) == GG_OK) {
+                copy_text(shown.row, row_text, HMI_ROW_TEXT_MAX);
+            }
         }
     }
     if (!shown.valid || (shown.red != red) || (shown.green != green) || (shown.blue != blue)) {
@@ -265,7 +227,7 @@ static void display_refresh(uint32_t now_ms)
         }
     }
     if (hmi_format_lel(firmware_concentration(&fw), conc_text, HMI_LEL_TEXT_MAX) == GG_OK) {
-        if (!shown.valid || !same_text(shown.conc, conc_text)) {
+        if (!shown.valid || !same_text(shown.conc, conc_text, HMI_LEL_TEXT_MAX)) {
             if (lcd_rgb_write_line(DISPLAY_ROW_CONC, conc_text) == GG_OK) {
                 uint8_t i;
 

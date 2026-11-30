@@ -70,6 +70,7 @@ typedef struct {
     gg_conc_t max_conc;  /**< Maximum concentration of the valid channels. */
     bool any_valid;      /**< True when at least one channel is valid. */
     bool all_stuck_only; /**< Every channel has a stuck fault and no other one (REQ-SAF-003). */
+    bool zero_usable[FIRMWARE_CHANNELS]; /**< The reading is clean-air data for the zero watch: read, in range, no range fault (REQ-FUN-007). */
 } firmware_gas_t;
 
 /** @brief Bytes of the start counter in EEPROM: the count, then its complement (REQ-SAF-011). */
@@ -160,6 +161,7 @@ static gg_status_t sample_convert(firmware_t *fw, uint8_t ch, uint16_t raw, gg_c
         status = filter_value(&fw->filter[ch], &reading.raw);
     }
     if (status == GG_OK) {
+        fw->filtered_raw[ch] = reading.raw;   /* For the zero offset watch (REQ-FUN-007). */
         status = calib_temp_correct(&fw->calib[ch], &reading, &corrected);
     }
     if (status == GG_OK) {
@@ -330,7 +332,9 @@ static gg_status_t boot_init_channels(firmware_t *fw)
     for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
         fw->channel_faulty[ch] = false;
         fw->last_raw[ch] = 0u;
+        fw->filtered_raw[ch] = 0u;
     }
+    fw->recal = false;
     fw->temp_raw = 0u;
     fw->temp_valid = false;
 
@@ -345,6 +349,9 @@ static gg_status_t boot_init_channels(firmware_t *fw)
         }
         if (status == GG_OK) {
             status = calib_init(&fw->calib[ch], &calib_cfg);
+        }
+        if (status == GG_OK) {
+            status = zerowatch_init(&fw->zero_watch[ch]);
         }
     }
     return status;
@@ -437,6 +444,9 @@ static gg_status_t sample_gas(firmware_t *fw, uint32_t now_ms, firmware_gas_t *g
         (void)diag_stuck_only(&fw->diag[ch], &stuck_only);
         /* A failed read or a reading at the rails is a real fault, never calm air (REQ-SAF-007). */
         gas->all_stuck_only = gas->all_stuck_only && stuck_only && clean_read;
+        /* Clean-air data for the zero watch: a valid channel, or one out only because it
+         * is stuck (a frozen value is still a real reading, ADR-9). */
+        gas->zero_usable[ch] = clean_read && (gas->valid[ch] || stuck_only);
     }
     return channel_select_max(gas->conc, gas->valid, FIRMWARE_CHANNELS, &gas->max_conc, &gas->any_valid);
 }
@@ -503,6 +513,57 @@ static gg_status_t sample_report_channels(firmware_t *fw, uint32_t now_ms)
         }
         if (status == GG_OK) {
             fw->channel_faulty[ch] = faulty;
+        }
+    }
+    return status;
+}
+
+/**
+ * @brief Watch each zero offset; log ZERO_LOW and set RECAL when one is out of date (REQ-FUN-007).
+ *
+ * The warm-up does not count: the preheat readings are not clean air (ADR-12).
+ * At most one ZERO_LOW is written per sample, so two channels reaching their
+ * hour together are logged in two samples (EEPROM time, FMEA F47): the watches
+ * after the one that logged are stepped on the next sample, which only delays
+ * them by 100 ms. A failed write is ignored on purpose, as for a PEAK: the
+ * record is lost, never the protection (F44, F47). Nothing in the detection
+ * changes.
+ *
+ * @param fw      Firmware state.
+ * @param now_ms  Current time.
+ * @param gas     Selection of this sample.
+ * @return The first error, or GG_OK.
+ * @req REQ-FUN-007 REQ-HMI-011
+ */
+static gg_status_t sample_zero_watch(firmware_t *fw, uint32_t now_ms, const firmware_gas_t *gas)
+{
+    gg_status_t status = GG_OK;
+    bool logged = false;
+    uint8_t ch;
+
+    for (ch = 0u; (status == GG_OK) && (ch < FIRMWARE_CHANNELS) && !logged; ch++) {
+        zerowatch_sample_t sample;
+        bool event = false;
+        uint16_t lowest = 0u;
+
+        sample.filtered_raw = fw->filtered_raw[ch];
+        sample.zero_raw = fw->config.zero_raw[ch];
+        /* The state, not the time: an absolute time compare would be wrong after the
+         * 49-day wrap of the millisecond timer. */
+        sample.usable = gas->zero_usable[ch] && (firmware_state(fw) != DET_STATE_WARMUP);
+        sample.now_ms = now_ms;
+        status = zerowatch_step(&fw->zero_watch[ch], &sample, &event, &lowest);
+        if ((status == GG_OK) && event) {
+            eventlog_entry_t entry;
+
+            entry.uptime_s = now_ms / FIRMWARE_MS_PER_S;
+            entry.code = EVENTLOG_ZERO_LOW;
+            entry.arg = (uint16_t)(((uint16_t)ch << EVENTLOG_PEAK_CHANNEL_SHIFT) |
+                                   (uint16_t)(lowest & EVENTLOG_PEAK_VALUE_MASK));
+            /* A failed write must not stop the sample (watchdog reset, F47). */
+            (void)eventlog_append(&entry);
+            fw->recal = true;
+            logged = true;
         }
     }
     return status;
@@ -854,7 +915,7 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
 
 /**
  * @brief One sampling step.
- * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-FUN-004
+ * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-FUN-004 REQ-FUN-007
  */
 gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms)
 {
@@ -870,6 +931,9 @@ gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms)
         status = sample_gas(fw, now_ms, &gas);
         if (status == GG_OK) {
             status = sample_report_channels(fw, now_ms);
+        }
+        if (status == GG_OK) {
+            status = sample_zero_watch(fw, now_ms, &gas);
         }
         if (status == GG_OK) {
             detector_state_t before = firmware_state(fw);
@@ -1209,6 +1273,20 @@ bool firmware_warmup_extended(const firmware_t *fw)
         extended = fw->warmup_extended && (firmware_state(fw) == DET_STATE_WARMUP);
     }
     return extended;
+}
+
+/**
+ * @brief Whether a zero offset is out of date.
+ * @req REQ-HMI-011 REQ-FUN-007
+ */
+bool firmware_recal(const firmware_t *fw)
+{
+    bool recal = false;
+
+    if (fw != NULL) {
+        recal = fw->recal;
+    }
+    return recal;
 }
 
 /**

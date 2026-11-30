@@ -156,17 +156,18 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 |---|---|---|---|---|
 | `services/crc16` | 25 | 100 % | 100 % | 0 |
 | `app/channel_select` | 20 | 85 % | 95 % | 1 equivalent |
-| `app/cli` | 195 (Day 6) | 93 % (first run) | 95 % | 8 equivalent |
+| `app/cli` | 196 (Day 6) | 93 % (first run) | 95 % | 8 equivalent |
 | `services/scheduler` | 79 | 84 % | 94 % | 4 equivalent |
 | `app/detector` | 158 | 89 % | 93 % | 11 equivalent |
-| `app/hmi` | 140 | 85 % | 92 % | 10 equivalent |
+| `app/hmi` | 168 (Day 6) | 85 % | 92 % | 12 equivalent |
 | `services/calib` | 46 | 89 % | 91 % | 4 equivalent |
-| `app/firmware` | 530 (Day 6) | 79 % (first run) | 90 % | 49 equivalent, 1 accepted |
+| `app/firmware` | 571 (Day 6) | 79 % (first run) | 90 % | 52 equivalent, 1 accepted |
 | `services/eventlog` | 97 | 90 % | 90 % | 9 equivalent |
 | `services/config` | 111 (Day 6) | 87 % | 90 % | 10 equivalent |
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
-| **Total** | **1569** | | **91 %** | **130 equivalent, 1 accepted** |
+| `services/zerowatch` | 32 (Day 6) | 90 % | 90 % | 3 equivalent |
+| **Total** | **1671** | | **91 %** | **138 equivalent, 1 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus
@@ -190,3 +191,18 @@ survivors (95 %); `app/firmware` 530, 50 (90 %). The new mutants (the two
 fields printed, their init, their copy in `firmware_config()`) are killed; the
 survivors are the recorded equivalents, `cli.c:357`, `:358` being the former
 `:353`, `:354`.
+
+**Day 6, `ZERO_LOW` and `RECAL` (2026-11-30).**
+`make mutation MODULES="services/zerowatch app/hmi app/cli app/firmware"`:
+
+| Module | Location | Mutant | Decision | Reason or test |
+|---|---|---|---|---|
+| `services/zerowatch` | `zerowatch.c:38`, `:39` | start time or lowest value set to 42 at init | Equivalent | Both are written when a run starts, before they are read |
+| `services/zerowatch` | `zerowatch.c:78` | `filtered < lowest` into `<=` | Equivalent | An equal value leaves the same lowest value |
+| `app/hmi` | `hmi.c:354`, `:360` | `len < 16` into `<=` in `row_copy()` | Equivalent | The longest first-row text is 13 characters (`WARMUP +1 MIN`): the loops end on the terminator first. The guard stays for a longer text later |
+| `app/firmware` | `firmware.c:559` | uptime of the `ZERO_LOW` entry set to 42 | Killed | `firmware_mq5_under_its_zero_for_one_hour_logs_zero_low_once` now checks the stamp, 3721 s within 1 s; `assert_uptimes_not_after()` only bounds it from above |
+| `app/firmware` | `firmware.c:335` | filtered value set to 42 at boot | Equivalent | Read by the zero watch only for a usable sample, whose in-range reading writes it first |
+| `app/firmware` | `firmware.c:546`, `:547` | event flag or lowest value set to 42 | Equivalent | `zerowatch_step()` writes the flag on every call that succeeds; the lowest value is read only with the flag, and written then |
+
+The other survivors are the equivalents recorded above, at line numbers moved
+by the change (`hmi.c` by 2, `firmware.c` by about 5 to 60).

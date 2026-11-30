@@ -128,7 +128,9 @@ static void test_eventlog_rejects_unknown_codes_and_bad_arguments(void)
 
     TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, eventlog_test_append(0u, (eventlog_code_t)0, 0u));
     TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, eventlog_test_append(0u, (eventlog_code_t)99, 0u));
-    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, eventlog_test_append(0u, (eventlog_code_t)11, 0u));
+    /* Limit: one above the last code is refused, the last code is accepted. */
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, eventlog_test_append(0u, (eventlog_code_t)12, 0u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_test_append(0u, EVENTLOG_ZERO_LOW, 0u));
     TEST_ASSERT_EQUAL_INT(GG_OK, eventlog_test_append(0u, EVENTLOG_MAINT_PEAK, 0u));
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, eventlog_append(NULL));
     TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, eventlog_read_slot(EVENTLOG_ENTRIES, &entry));

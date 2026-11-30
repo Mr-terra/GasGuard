@@ -169,4 +169,32 @@ gg_status_t hmi_test_outputs(uint32_t elapsed_ms, hmi_test_out_t *out, bool *run
 // cppcheck-suppress misra-c2012-8.7
 gg_status_t hmi_format_lel(gg_conc_t conc, char *out, uint8_t size);
 
+/** @brief Size of the first-row text: 16 LCD characters and the terminating zero. */
+#define HMI_ROW_TEXT_MAX 17u
+
+/** @brief What decides the text of the first row of the LCD. */
+typedef struct {
+    detector_state_t state;  /**< Detector state. */
+    bool test;               /**< The functional test is running (REQ-HMI-006). */
+    bool extended;           /**< The warm-up is in its 60 s extension (REQ-ALM-007). */
+    bool recal;              /**< A zero offset is out of date: ZERO_LOW was logged (REQ-HMI-011). */
+} hmi_row_t;
+
+/**
+ * @brief Text of the first row: the test, the warm-up extension, or the state.
+ *
+ * `RECAL` is added after `NORMAL` only, never in ALARM_1, ALARM_2 or FAULT,
+ * where the state is what the operator must read (REQ-HMI-011). An unknown
+ * state reads `FAULT`.
+ *
+ * @param row   Inputs. Must not be NULL.
+ * @param out   Receives the zero-terminated text. Must not be NULL.
+ * @param size  Size of out, at least HMI_ROW_TEXT_MAX.
+ * @return GG_OK, GG_ERR_NULL, or GG_ERR_RANGE if size is too small.
+ * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006
+ */
+// DEV-05: app API, called by the display task in main.c and tests; cppcheck sees one caller at this stage
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t hmi_row_text(const hmi_row_t *row, char *out, uint8_t size);
+
 #endif /* HMI_H */
