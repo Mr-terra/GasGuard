@@ -830,15 +830,67 @@ static void test_hmi_combo_stays_locked_until_both_inputs_are_released(void)
 }
 
 /* @verifies REQ-CAL-001 */
-static void test_hmi_combo_release_of_one_input_restarts_the_5_s(void)
+static void test_hmi_combo_release_of_one_input_ends_the_hold_and_its_new_press_is_late(void)
 {
     bool locked = false;
+    uint32_t t;
 
     TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
     TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(0u, 4900u));
     TEST_ASSERT_FALSE(combo_at(true, false, 5000u, &locked));   /* Touch lifted for one step. */
-    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(5100u, 10099u));     /* 4.999 s from the new hold. */
-    TEST_ASSERT_TRUE(combo_at(true, true, 10100u, &locked));
+    /* Touch pressed again 5.1 s after the button: not a pair any more, and the lock stays. */
+    for (t = 5100u; t < 20000u; t += 100u) {
+        TEST_ASSERT_FALSE(combo_at(true, true, t, &locked));
+        TEST_ASSERT_TRUE(locked);
+    }
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_presses_999_ms_apart_pair_and_1000_ms_apart_do_not(void)
+{
+    bool locked = false;
+    uint32_t t;
+
+    TEST_ASSERT_EQUAL_UINT32(1000u, HMI_CAL_PAIR_MS);
+    /* Button at 0, touch at 999 ms: a pair, the 5 s count from the touch. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_FALSE(combo_at(true, false, 0u, &locked));
+    TEST_ASSERT_FALSE(locked);
+    TEST_ASSERT_FALSE(combo_at(true, true, 999u, &locked));
+    TEST_ASSERT_TRUE(locked);
+    TEST_ASSERT_FALSE(combo_at(true, true, 5998u, &locked));
+    TEST_ASSERT_TRUE(combo_at(true, true, 5999u, &locked));
+    /* Touch first at 0, button at 1000 ms: no pair, no lock, no gesture. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_FALSE(combo_at(false, true, 0u, &locked));
+    for (t = 1000u; t < 20000u; t += 100u) {
+        TEST_ASSERT_FALSE(combo_at(true, true, t, &locked));
+        TEST_ASSERT_FALSE(locked);
+    }
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_input_stuck_held_leaves_the_other_one_free(void)
+{
+    bool locked = true;
+    uint32_t t;
+
+    /* Button stuck pressed: touches of 6 s are neither the gesture nor locked. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    for (t = 0u; t < 60000u; t += 100u) {
+        bool touch = (t >= 10000u) && (t < 16000u);
+
+        TEST_ASSERT_FALSE(combo_at(true, touch, t, &locked));
+        TEST_ASSERT_FALSE(locked);
+    }
+    /* Touch stuck active: the same for the button. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    for (t = 0u; t < 60000u; t += 100u) {
+        bool button = (t >= 10000u) && (t < 16000u);
+
+        TEST_ASSERT_FALSE(combo_at(button, true, t, &locked));
+        TEST_ASSERT_FALSE(locked);
+    }
 }
 
 /* @verifies REQ-CAL-001 */
@@ -856,9 +908,14 @@ static void test_hmi_combo_new_hold_after_a_release_reports_again(void)
 /* @verifies REQ-CAL-001 */
 static void test_hmi_combo_gesture_holds_across_the_clock_wrap(void)
 {
+    uint32_t start = 0xFFFFF000u;   /* 4.096 s before the wrap. */
+    uint32_t t = start;
+
     TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
-    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(0xFFFFF000u, 0xFFFFF000u + 4900u));
-    TEST_ASSERT_EQUAL_UINT8(1u, combo_hold(0xFFFFF000u + 5000u, 0xFFFFF000u + 5000u));
+    t += 4900u;   /* Past the wrap. */
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(start, t));
+    t += 100u;
+    TEST_ASSERT_EQUAL_UINT8(1u, combo_hold(t, t));
 }
 
 /* @verifies REQ-CAL-001 REQ-NFR-002 */
@@ -933,7 +990,9 @@ int main(void)
     RUN_TEST(test_hmi_combo_both_held_5_s_report_the_gesture_once_not_before);
     RUN_TEST(test_hmi_combo_one_input_alone_is_never_the_gesture_nor_locked);
     RUN_TEST(test_hmi_combo_stays_locked_until_both_inputs_are_released);
-    RUN_TEST(test_hmi_combo_release_of_one_input_restarts_the_5_s);
+    RUN_TEST(test_hmi_combo_release_of_one_input_ends_the_hold_and_its_new_press_is_late);
+    RUN_TEST(test_hmi_combo_presses_999_ms_apart_pair_and_1000_ms_apart_do_not);
+    RUN_TEST(test_hmi_combo_input_stuck_held_leaves_the_other_one_free);
     RUN_TEST(test_hmi_combo_new_hold_after_a_release_reports_again);
     RUN_TEST(test_hmi_combo_gesture_holds_across_the_clock_wrap);
     RUN_TEST(test_hmi_combo_rejects_null);

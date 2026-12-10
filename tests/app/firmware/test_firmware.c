@@ -2893,8 +2893,14 @@ static void test_firmware_channel_in_range_recovery_does_not_count_for_zero_low(
 
 /* --- On-board zero calibration (REQ-CAL-001 .. REQ-CAL-005) --- */
 
-/** @brief Steps both inputs are held for the gesture: accepted one step after the start, then 5 s. */
-#define CAL_GESTURE_TICKS 52u
+/**
+ * @brief Steps both inputs are held for the gesture.
+ *
+ * The debounce takes one step to accept the press and one step to accept the
+ * release, so n steps held read as pressed from step 1 to step n: 51 steps
+ * held reach 5.0 s on the first released step, 50 steps only 4.9 s.
+ */
+#define CAL_GESTURE_TICKS 51u
 /** @brief Time between two samples in the long calibration runs: the run is timed, not counted. */
 #define CAL_SAMPLE_MS 60000u
 /** @brief Samples of CAL_SAMPLE_MS from the start to past the end of the 72 h. */
@@ -2908,21 +2914,21 @@ static bool s_cal_up;
 /** @brief Argument of a CAL entry. */
 static uint16_t cal_arg(uint16_t step, uint16_t detail)
 {
-    uint16_t arg = step;
+    uint32_t arg = step;
 
     arg <<= EVENTLOG_CAL_STEP_SHIFT;
     arg |= detail;
-    return arg;
+    return (uint16_t)arg;
 }
 
 /** @brief Argument of a CAL_ZERO entry. */
 static uint16_t cal_zero_arg(uint8_t ch, uint16_t value)
 {
-    uint16_t arg = ch;
+    uint32_t arg = ch;
 
     arg <<= EVENTLOG_PEAK_CHANNEL_SHIFT;
     arg |= value;
-    return arg;
+    return (uint16_t)arg;
 }
 
 /**
@@ -2933,8 +2939,11 @@ static uint16_t cal_zero_arg(uint8_t ch, uint16_t value)
  */
 static void cal_set(uint16_t mq5, uint16_t mq2, bool live)
 {
-    uint16_t up = (live && s_cal_up) ? 2u : 0u;
+    uint16_t up = 0u;
 
+    if (live && s_cal_up) {
+        up = 2u;
+    }
     s_cal_up = !s_cal_up;
     set_raw_each((uint16_t)(mq5 + up), (uint16_t)(mq2 + up));
 }
@@ -2965,10 +2974,10 @@ static void cal_samples(uint16_t mq5, uint16_t mq2, uint32_t n, bool live)
 /** @brief Base readings a little under each default zero: the filtered value is the zero minus 2. */
 static uint16_t cal_base(uint16_t zero)
 {
-    uint16_t base = zero;
+    uint32_t base = zero;
 
     base -= 3u;
-    return base;
+    return (uint16_t)base;
 }
 
 /** @brief Phase of the calibration now. */
@@ -2988,11 +2997,17 @@ static void cal_reach_normal(uint16_t mq5, uint16_t mq2)
     cal_ticks(mq5, mq2, FILTER_SETTLE_TICKS, false, false);
 }
 
-/** @brief Hold both inputs for the gesture, release them, and let the request reach the sample. */
+/**
+ * @brief Hold both inputs for the gesture, then release them for three steps.
+ *
+ * The 5 s are reached on the first released step (the debounce still reads them
+ * pressed), the calibration starts at the sample of the second, and its START
+ * entry is written at the sample of the third.
+ */
 static void cal_gesture(uint16_t mq5, uint16_t mq2)
 {
     cal_ticks(mq5, mq2, CAL_GESTURE_TICKS, true, true);
-    cal_ticks(mq5, mq2, 1u, false, false);
+    cal_ticks(mq5, mq2, 3u, false, false);
 }
 
 /** @brief From NORMAL on live sensors: start, run the 72 h, flush the two CAL_ZERO entries. */
@@ -3044,7 +3059,7 @@ static void test_firmware_button_alone_or_touch_alone_never_starts_a_calibration
     uint16_t mq2 = cal_base(CONFIG_ZERO_MQ2_DEFAULT);
 
     cal_reach_normal(mq5, mq2);
-    cal_ticks(mq5, mq2, 2u * CAL_GESTURE_TICKS, true, false);
+    cal_ticks(mq5, mq2, CAL_GESTURE_TICKS + 10u, true, false);   /* 6 s: longer than the gesture. */
     TEST_ASSERT_TRUE(firmware_test_running(&fw));   /* The long press still runs the test, */
     cal_ticks(mq5, mq2, 70u, false, false);
     cal_ticks(mq5, mq2, 2u * CAL_GESTURE_TICKS, false, true);
@@ -3072,6 +3087,20 @@ static void test_firmware_both_inputs_held_start_neither_the_test_nor_maintenanc
     cal_ticks(mq5, mq2, 2u, false, false);
     TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_START, 0u)));
+}
+
+/* @verifies REQ-CAL-001 REQ-HMI-008 */
+static void test_firmware_stuck_button_leaves_maintenance_to_the_touch(void)
+{
+    uint16_t mq5 = cal_base(CONFIG_ZERO_MQ5_DEFAULT);
+    uint16_t mq2 = cal_base(CONFIG_ZERO_MQ2_DEFAULT);
+
+    cal_reach_normal(mq5, mq2);
+    cal_ticks(mq5, mq2, 2u * CAL_GESTURE_TICKS, true, false);   /* Button stuck pressed. */
+    cal_ticks(mq5, mq2, 2u * CAL_GESTURE_TICKS, true, true);    /* Touch 10 s, 10 s later. */
+    TEST_ASSERT_EQUAL_INT(DET_STATE_MAINTENANCE, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_START, 0u)));
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, cal_phase());
 }
 
 /* @verifies REQ-CAL-001 */
@@ -3111,6 +3140,7 @@ static void test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets(void
     uint16_t new_mq2 = (uint16_t)(mq2 + 1u);
     zerocal_view_t view;
     config_t stored;
+    uint32_t expected;
     config_source_t source = CONFIG_SRC_DEFAULTS;
     cli_config_t out = { .al1 = 0, .al2 = 0, .hysteresis = 0, .warmup_s = 0u, .zero_mq5 = 0u, .zero_mq2 = 0u, .source = 9u };
 
@@ -3142,7 +3172,10 @@ static void test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets(void
     TEST_ASSERT_EQUAL_UINT16(new_mq2, out.zero_mq2);
     set_raw_each((uint16_t)(new_mq5 + 50u), new_mq2);
     fw_ticks(FILTER_SETTLE_TICKS, false, false);
-    TEST_ASSERT_EQUAL_INT((gg_conc_t)((50u * FIRMWARE_GAIN_Q8_MQ5) / (uint32_t)CALIB_GAIN_ONE), firmware_concentration(&fw));
+    expected = 50u;
+    expected *= FIRMWARE_GAIN_Q8_MQ5;
+    expected /= (uint32_t)CALIB_GAIN_ONE;
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)expected, firmware_concentration(&fw));
     TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
     assert_uptimes_not_after(now_test);
 }
@@ -3156,12 +3189,13 @@ static void test_firmware_no_long_press_in_10_min_logs_the_timeout_and_keeps_the
 
     cal_reach_normal(mq5, mq2);
     cal_run_to_the_end(mq5, mq2);
-    /* The decision started 3 samples ago: 6 more stay inside its 10 min, the 7th ends it. */
-    cal_samples(mq5, mq2, CAL_DECISION_SAMPLES - 4u, true);
+    /* The decision started 2 samples ago: 7 more stay inside its 10 min, the next one ends it. */
+    cal_samples(mq5, mq2, CAL_DECISION_SAMPLES - 3u, true);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_DECISION, cal_phase());
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_TIMEOUT, 0u)));
     cal_samples(mq5, mq2, 1u, true);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, cal_phase());
+    cal_samples(mq5, mq2, 1u, true);   /* The entry is written at the next sample. */
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_TIMEOUT, 0u)));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
     TEST_ASSERT_EQUAL_UINT16(CONFIG_ZERO_MQ5_DEFAULT, out.zero_mq5);
@@ -3227,14 +3261,16 @@ static void test_firmware_maintenance_cancels_the_calibration(void)
 /* @verifies REQ-CAL-003 REQ-SAF-002 */
 static void test_firmware_open_channel_cancels_the_calibration_with_its_channel(void)
 {
+    uint16_t detail = EVENTLOG_CAL_BY_CHANNEL;
     uint16_t mq5 = cal_base(CONFIG_ZERO_MQ5_DEFAULT);
     uint16_t mq2 = cal_base(CONFIG_ZERO_MQ2_DEFAULT);
 
     cal_reach_normal(mq5, mq2);
     cal_gesture(mq5, mq2);
+    detail += CONFIG_CH_MQ2;
     cal_ticks(mq5, 0u, 10u, false, false);   /* MQ-2 open; the MQ-5 keeps the detector in NORMAL. */
     TEST_ASSERT_EQUAL_INT(DET_STATE_NORMAL, firmware_state(&fw));
-    expect_cancel((uint16_t)(EVENTLOG_CAL_BY_CHANNEL + CONFIG_CH_MQ2));
+    expect_cancel(detail);
 }
 
 /* @verifies REQ-CAL-003 REQ-SAF-003 */
@@ -3259,14 +3295,19 @@ static void test_firmware_stuck_channels_and_their_fault_do_not_cancel_the_calib
 static void test_firmware_slow_leak_during_the_calibration_is_refused_and_logged(void)
 {
     uint16_t mq5 = cal_base(CONFIG_ZERO_MQ5_DEFAULT);
-    uint16_t leak = (uint16_t)(CONFIG_ZERO_MQ2_DEFAULT + 31u);   /* Filtered: 32 above the zero. */
+    uint16_t leak = CONFIG_ZERO_MQ2_DEFAULT;   /* 31 above the zero, set below: filtered, 32 above. */
     cli_config_t out = { .al1 = 0, .al2 = 0, .hysteresis = 0, .warmup_s = 0u, .zero_mq5 = 0u, .zero_mq2 = 0u, .source = 9u };
 
+    leak += 31u;
     cal_reach_normal(mq5, leak);
     cal_gesture(mq5, leak);
     cal_samples(mq5, leak, CAL_RUN_SAMPLES - 1u, true);
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL_ZERO, ANY_ARG));
-    /* The end: one entry per sample, the two offsets then the refusal (FMEA F47). */
+    /* The end: queued, then written from the next sample, one per sample: the two
+     * offsets, then the refusal (FMEA F47). */
+    cal_samples(mq5, leak, 1u, true);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, cal_phase());
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL_ZERO, ANY_ARG));
     cal_samples(mq5, leak, 1u, true);
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL_ZERO, ANY_ARG));
     cal_samples(mq5, leak, 1u, true);
@@ -3314,8 +3355,8 @@ static void test_firmware_accepted_calibration_clears_recal_and_rearms_the_zero_
     cal_samples(mq5, mq2, 2u * 60u, true);
     TEST_ASSERT_FALSE(firmware_recal(&fw));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_ZERO_LOW, ANY_ARG));
-    /* Lower air again for an hour: the watch works with the new zero. */
-    cal_samples(zero_minus(mq5, 8u), mq2, 62u, true);
+    /* Lower air again for an hour, plus the minutes the filter takes to settle: the watch works with the new zero. */
+    cal_samples(zero_minus(mq5, 8u), mq2, 70u, true);
     TEST_ASSERT_TRUE(firmware_recal(&fw));
 }
 
@@ -3358,10 +3399,14 @@ static void test_firmware_failed_store_is_logged_and_keeps_the_offsets(void)
 
     cal_reach_normal(mq5, mq2);
     cal_run_to_the_end(mq5, mq2);
-    cal_ticks(mq5, mq2, HOLD_LONG_TICKS, true, false);
+    /* The long press is taken on held step TOUCH_ACCEPT_STEP and the accept at the
+     * sample of the next step: the EEPROM fails up to that step, then works again
+     * for the log entry, written at the sample after. Every sample still returns
+     * GG_OK (fw_tick checks it). */
     hal_eeprom_fake_fail_writes(true);
-    cal_ticks(mq5, mq2, 1u, false, false);   /* The accept, with the EEPROM failing: every sample still GG_OK. */
+    cal_ticks(mq5, mq2, TOUCH_ACCEPT_STEP + 2u, true, false);
     hal_eeprom_fake_fail_writes(false);
+    cal_ticks(mq5, mq2, HOLD_LONG_TICKS - (TOUCH_ACCEPT_STEP + 2u), true, false);
     cal_ticks(mq5, mq2, 2u, false, false);
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_STORE_FAILED, 0u)));
     TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_STORED, 0u)));
@@ -3521,6 +3566,7 @@ int main(void)
     RUN_TEST(test_firmware_gesture_of_4_9_s_starts_nothing_and_5_s_does);
     RUN_TEST(test_firmware_button_alone_or_touch_alone_never_starts_a_calibration);
     RUN_TEST(test_firmware_both_inputs_held_start_neither_the_test_nor_maintenance);
+    RUN_TEST(test_firmware_stuck_button_leaves_maintenance_to_the_touch);
     RUN_TEST(test_firmware_gesture_outside_normal_starts_nothing);
     RUN_TEST(test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets);
     RUN_TEST(test_firmware_no_long_press_in_10_min_logs_the_timeout_and_keeps_the_offsets);
