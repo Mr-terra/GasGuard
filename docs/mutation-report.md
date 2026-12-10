@@ -157,6 +157,7 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 | `services/crc16` | 25 | 100 % | 100 % | 0 |
 | `app/channel_select` | 20 | 85 % | 95 % | 1 equivalent |
 | `app/cli` | 196 (Day 6) | 93 % (first run) | 95 % | 8 equivalent |
+| `services/zerocal` | 116 (Day 6) | 84 % (first run) | 96 % | 4 equivalent |
 | `services/scheduler` | 79 | 84 % | 94 % | 4 equivalent |
 | `app/detector` | 158 | 89 % | 93 % | 11 equivalent |
 | `app/hmi` | 168 (Day 6) | 85 % | 92 % | 12 equivalent |
@@ -167,7 +168,7 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
 | `services/zerowatch` | 32 (Day 6) | 90 % | 90 % | 3 equivalent |
-| **Total** | **1671** | | **91 %** | **138 equivalent, 1 accepted** |
+| **Total** | **1787** | | **91 %** | **142 equivalent, 1 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus
@@ -206,3 +207,21 @@ survivors are the recorded equivalents, `cli.c:357`, `:358` being the former
 
 The other survivors are the equivalents recorded above, at line numbers moved
 by the change (`hmi.c` by 2, `firmware.c` by about 5 to 60).
+
+**Day 6, the calibration service (2026-12-10).**
+`make mutation MODULES=services/zerocal`: 102 mutants and 16 survivors at the
+first run (84 %); after the triage and the review fixes (samples stamped before
+the start, the accept timed, the range check at start), 116 mutants and 4
+survivors (96 %). Line numbers are those of the final code.
+
+| Module | Location | Mutant | Decision | Reason or test |
+|---|---|---|---|---|
+| `services/zerocal` | `zerocal.c:66` to `:68` | init loop bounds, direction, or the offsets set to 42 | Killed | `zerocal_init_sets_every_offset_whatever_the_memory_held` fills the state with garbage, then checks both channels of the view |
+| `services/zerocal` | `zerocal.c:95` | start loop bounds or direction | Killed | `zerocal_new_run_forgets_the_lowest_values_of_the_last_one`; the `<=` bound writes past the array, which the canary word after the state now catches in every test |
+| `services/zerocal` | `zerocal.c:171` | sample loop `<` into `<=` | Killed | The test samples are filled with 0xFF first, so a read past the arrays finds a usable low value and writes the canary |
+| `services/zerocal` | `zerocal.c:48`, `:169` | `elapsed < ZEROCAL_PAST_MS` into `<=` | Killed | `zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it` |
+| `services/zerocal` | `zerocal.c:194` | channel of the result set to 42 | Killed | `zerocal_sample_stamped_before_the_start_is_ignored` checks the channel of a NONE step |
+| `services/zerocal` | `zerocal.c:65` | start time set to 42 at init | Equivalent | Read only in RUNNING and DECISION, and written when either starts |
+| `services/zerocal` | `zerocal.c:128` | `candidate > stored` into `>=` | Equivalent | Equal values give a distance of 0 either way |
+| `services/zerocal` | `zerocal.c:172` | `filtered < lowest` into `<=` | Equivalent | An equal value leaves the same lowest value |
+| `services/zerocal` | `zerocal.c:244` | `elapsed < 72 h` into `<=` | Equivalent | At exactly 72 h the time left is 0 ms, which rounds up to 0 hours either way |

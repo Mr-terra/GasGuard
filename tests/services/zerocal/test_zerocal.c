@@ -129,7 +129,7 @@ static void test_zerocal_clean_run_is_ready_at_72_h_with_the_lowest_values(void)
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ5, result.measured.raw[CONFIG_CH_MQ5]);
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ2, result.measured.raw[CONFIG_CH_MQ2]);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_DECISION, zc_phase());
-    TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_accept(&s_box.cal, &stored));
+    TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS, &stored));
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ5, stored.raw[CONFIG_CH_MQ5]);
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ2, stored.raw[CONFIG_CH_MQ2]);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, zc_phase());
@@ -210,10 +210,10 @@ static void test_zerocal_accept_outside_the_decision_is_refused(void)
 
     stored.raw[CONFIG_CH_MQ5] = 7u;
     stored.raw[CONFIG_CH_MQ2] = 7u;
-    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, &stored));   /* IDLE. */
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS, &stored));   /* IDLE. */
     zc_start(ZC_OLD_MQ5, ZC_OLD_MQ2, 0u);
     (void)zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_HOUR_MS);
-    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, &stored));   /* RUNNING: */
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS, &stored));   /* RUNNING: */
     TEST_ASSERT_EQUAL_UINT16(7u, stored.raw[CONFIG_CH_MQ5]);                /* nothing given, */
     TEST_ASSERT_EQUAL_INT(ZEROCAL_RUNNING, zc_phase());                     /* and the run goes on. */
 }
@@ -231,7 +231,7 @@ static void test_zerocal_decision_times_out_at_10_min_not_before(void)
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_TIMEOUT,
                           zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS).event);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, zc_phase());
-    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, &stored));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS, &stored));
 }
 
 /* @verifies REQ-CAL-005 */
@@ -241,7 +241,7 @@ static void test_zerocal_accept_in_the_last_millisecond_of_the_decision_is_taken
 
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, zc_full_run(ZC_OLD_MQ5, ZC_OLD_MQ2, ZC_NEW_MQ5, ZC_NEW_MQ2).event);
     (void)zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS - 1u);
-    TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_accept(&s_box.cal, &stored));
+    TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS - 1u, &stored));
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ5, stored.raw[CONFIG_CH_MQ5]);
     /* Accepted: no timeout follows. */
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE,
@@ -265,7 +265,7 @@ static void test_zerocal_cancel_returns_to_idle_and_nothing_follows(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_cancel(&s_box.cal));
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE,
                           zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS).event);
-    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, &stored));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS, &stored));
 }
 
 /* @verifies REQ-CAL-004 */
@@ -382,13 +382,14 @@ static void test_zerocal_offsets_near_0_and_near_1023_never_wrap(void)
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_init(&s_box.cal));
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, zc_full_run(30u, 30u, 0u, 0u).event);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_init(&s_box.cal));
-    /* 1023 measured against 0 stored, and 0 measured against 1023: far apart, refused. */
+    /* 1023 measured against 0 stored, and 0 measured against the highest offset: far apart, refused. */
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_REFUSED, zc_full_run(0u, 0u, 1023u, 0u).event);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_init(&s_box.cal));
-    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_REFUSED, zc_full_run(1023u, 0u, 0u, 0u).event);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_REFUSED, zc_full_run(CONFIG_ZERO_MQ5_MAX, 0u, 0u, 0u).event);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_init(&s_box.cal));
-    /* 1023 stored and measured: no change, but above the ceiling. */
-    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_REFUSED, zc_full_run(1023u, 0u, 1023u, 0u).event);
+    /* 1023 measured against the highest stored offset: above the ceiling. */
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_REFUSED,
+                          zc_full_run(CONFIG_ZERO_MQ5_MAX, CONFIG_ZERO_MQ2_MAX, 1023u, 1023u).event);
 }
 
 /* @verifies REQ-CAL-002 REQ-CAL-005 */
@@ -402,11 +403,11 @@ static void test_zerocal_view_gives_the_hours_left_rounded_up_and_the_offsets(vo
     zc_start(ZC_OLD_MQ5, ZC_OLD_MQ2, 0u);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_view(&s_box.cal, 0u, &view));
     TEST_ASSERT_EQUAL_INT(ZEROCAL_RUNNING, view.phase);
-    TEST_ASSERT_EQUAL_UINT8(72u, view.hours_left);
+    TEST_ASSERT_EQUAL_UINT8(ZEROCAL_RUN_HOURS, view.hours_left);
     TEST_ASSERT_EQUAL_UINT16(ZC_OLD_MQ5, view.old_zero.raw[CONFIG_CH_MQ5]);
     TEST_ASSERT_EQUAL_UINT16(ZC_OLD_MQ2, view.old_zero.raw[CONFIG_CH_MQ2]);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_view(&s_box.cal, ZEROCAL_HOUR_MS - 1u, &view));
-    TEST_ASSERT_EQUAL_UINT8(72u, view.hours_left);
+    TEST_ASSERT_EQUAL_UINT8(ZEROCAL_RUN_HOURS, view.hours_left);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_view(&s_box.cal, ZEROCAL_HOUR_MS, &view));
     TEST_ASSERT_EQUAL_UINT8(71u, view.hours_left);
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_view(&s_box.cal, ZEROCAL_RUN_MS - ZEROCAL_HOUR_MS, &view));
@@ -441,7 +442,7 @@ static void test_zerocal_run_and_decision_hold_across_the_timer_wrap(void)
     zc_start(ZC_OLD_MQ5, ZC_OLD_MQ2, ZC_WRAP_START_MS);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE, zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, 0u).event);   /* Just after the wrap. */
     TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_view(&s_box.cal, 0u, &view));
-    TEST_ASSERT_EQUAL_UINT8(72u, view.hours_left);
+    TEST_ASSERT_EQUAL_UINT8(ZEROCAL_RUN_HOURS, view.hours_left);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE, zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, end_ms - 1u).event);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, end_ms).event);
     TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE,
@@ -480,7 +481,85 @@ static void test_zerocal_new_run_forgets_the_lowest_values_of_the_last_one(void)
     TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ2 + 1u, result.measured.raw[CONFIG_CH_MQ2]);
 }
 
+/* @verifies REQ-CAL-005 */
+static void test_zerocal_accept_at_10_min_is_refused_even_before_the_step_that_ends_the_decision(void)
+{
+    zerocal_zeros_t stored;
+
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, zc_full_run(ZC_OLD_MQ5, ZC_OLD_MQ2, ZC_NEW_MQ5, ZC_NEW_MQ2).event);
+    TEST_ASSERT_EQUAL_INT(GG_ERR_TIMEOUT, zerocal_accept(&s_box.cal, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS, &stored));
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_DECISION, zc_phase());   /* Unchanged: the step logs the timeout. */
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_TIMEOUT,
+                          zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_RUN_MS + ZEROCAL_DECISION_MS).event);
+}
+
 /* @verifies REQ-CAL-002 */
+static void test_zerocal_sample_stamped_before_the_start_is_ignored(void)
+{
+    zerocal_result_t result;
+
+    zc_start(ZC_OLD_MQ5, ZC_OLD_MQ2, ZEROCAL_HOUR_MS);
+    /* 5 ms before the start: a huge unsigned difference, never the end of the run. */
+    result = zc_step(ZC_NEW_MQ5 - 20u, ZC_NEW_MQ2 - 20u, true, ZEROCAL_HOUR_MS - 5u);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE, result.event);
+    TEST_ASSERT_EQUAL_UINT8(0u, result.channel);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_RUNNING, zc_phase());
+    /* Nor kept: the run ends with the values sampled after the start. */
+    result = zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_HOUR_MS + ZEROCAL_RUN_MS);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, result.event);
+    TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ5, result.measured.raw[CONFIG_CH_MQ5]);
+    /* Same in the decision: a step stamped before it is no timeout. */
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE,
+                          zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_HOUR_MS + ZEROCAL_RUN_MS + ZEROCAL_PAST_MS).event);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE,
+                          zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_HOUR_MS + ZEROCAL_RUN_MS - 5u).event);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_DECISION, zc_phase());
+}
+
+/* @verifies REQ-CAL-002 */
+static void test_zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it(void)
+{
+    zerocal_result_t result;
+
+    zc_start(ZC_OLD_MQ5, ZC_OLD_MQ2, 0u);
+    result = zc_step(ZC_NEW_MQ5 - 20u, ZC_NEW_MQ2 - 20u, true, ZEROCAL_PAST_MS);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_NONE, result.event);   /* Not the end of the run, */
+    result = zc_step(ZC_NEW_MQ5, ZC_NEW_MQ2, true, ZEROCAL_RUN_MS);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_EVENT_READY, result.event);
+    TEST_ASSERT_EQUAL_UINT16(ZC_NEW_MQ5, result.measured.raw[CONFIG_CH_MQ5]);   /* and not kept. */
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_zerocal_start_with_an_offset_above_its_ceiling_is_refused(void)
+{
+    zerocal_zeros_t old_zero;
+
+    old_zero.raw[CONFIG_CH_MQ5] = CONFIG_ZERO_MQ5_MAX;
+    old_zero.raw[CONFIG_CH_MQ5] += 1u;
+    old_zero.raw[CONFIG_CH_MQ2] = ZC_OLD_MQ2;
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_start(&s_box.cal, &old_zero, 0u));
+    old_zero.raw[CONFIG_CH_MQ5] = ZC_OLD_MQ5;
+    old_zero.raw[CONFIG_CH_MQ2] = CONFIG_ZERO_MQ2_MAX;
+    old_zero.raw[CONFIG_CH_MQ2] += 1u;
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_start(&s_box.cal, &old_zero, 0u));
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, zc_phase());
+    old_zero.raw[CONFIG_CH_MQ5] = CONFIG_ZERO_MQ5_MAX;
+    old_zero.raw[CONFIG_CH_MQ2] = CONFIG_ZERO_MQ2_MAX;
+    TEST_ASSERT_EQUAL_INT(GG_OK, zerocal_start(&s_box.cal, &old_zero, 0u));
+}
+
+/* @verifies REQ-CAL-002 */
+static void test_zerocal_unknown_phase_is_an_error_never_ignored(void)
+{
+    zerocal_sample_t sample;
+    zerocal_result_t result;
+
+    (void)memset(&sample, 0, sizeof(sample));
+    (void)memset(&s_box.cal.phase, 0x5A, sizeof(s_box.cal.phase));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_RANGE, zerocal_step(&s_box.cal, &sample, &result));
+}
+
+/* @verifies REQ-NFR-002 */
 static void test_zerocal_null_arguments_are_rejected(void)
 {
     zerocal_zeros_t zeros;
@@ -503,8 +582,8 @@ static void test_zerocal_null_arguments_are_rejected(void)
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_step(NULL, &sample, &result));
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_step(&s_box.cal, NULL, &result));
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_step(&s_box.cal, &sample, NULL));
-    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_accept(NULL, &zeros));
-    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_accept(&s_box.cal, NULL));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_accept(NULL, 0u, &zeros));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_accept(&s_box.cal, 0u, NULL));
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_view(NULL, 0u, &view));
     TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, zerocal_view(&s_box.cal, 0u, NULL));
 }
@@ -534,6 +613,11 @@ int main(void)
     RUN_TEST(test_zerocal_run_and_decision_hold_across_the_timer_wrap);
     RUN_TEST(test_zerocal_init_sets_every_offset_whatever_the_memory_held);
     RUN_TEST(test_zerocal_new_run_forgets_the_lowest_values_of_the_last_one);
+    RUN_TEST(test_zerocal_accept_at_10_min_is_refused_even_before_the_step_that_ends_the_decision);
+    RUN_TEST(test_zerocal_sample_stamped_before_the_start_is_ignored);
+    RUN_TEST(test_zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it);
+    RUN_TEST(test_zerocal_start_with_an_offset_above_its_ceiling_is_refused);
+    RUN_TEST(test_zerocal_unknown_phase_is_an_error_never_ignored);
     RUN_TEST(test_zerocal_null_arguments_are_rejected);
     return UNITY_END();
 }
