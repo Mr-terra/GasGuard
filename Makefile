@@ -49,7 +49,7 @@ RAM_BUDGET   := 1228
 HEADERS      := $(shell find $(MODULE_DIRS) -name '*.h' 2>/dev/null)
 COVERAGE_DIR := $(BUILD)/coverage
 
-.PHONY: all test check lint coverage avr avr-bench avr-sim sim-test size trace mutation clean
+.PHONY: all test check lint coverage avr avr-bench avr-sim avr-recal sim-test size trace mutation clean
 
 all: test
 
@@ -116,6 +116,13 @@ avr-sim:
 	$(AVR_CC) $(AVR_FLAGS) -DGG_SIM_POT $(AVR_SRCS) -o $(BUILD)/avr-sim/gasguard_sim.elf
 	avr-objcopy -O ihex -R .eeprom $(BUILD)/avr-sim/gasguard_sim.elf $(BUILD)/avr-sim/gasguard_sim.hex
 
+# RECAL bench build: the default MQ-5 zero is 135 raw instead of 111, so ZERO_LOW and RECAL
+# show on the board after 1 h of clean air (REQ-FUN-007, REQ-HMI-011). Bench only (FMEA F49).
+avr-recal:
+	@mkdir -p $(BUILD)/avr-recal
+	$(AVR_CC) $(AVR_FLAGS) -DGG_RECAL_TEST $(AVR_SRCS) -o $(BUILD)/avr-recal/gasguard_recal.elf
+	avr-objcopy -O ihex -R .eeprom $(BUILD)/avr-recal/gasguard_recal.elf $(BUILD)/avr-recal/gasguard_recal.hex
+
 # Bench build (FMEA F49): timing and stack statistics on the UART, and faults injected on
 # purpose (`#h` watchdog hang, `#o` one overrun, `#f` three overruns). Never flashed on a unit in service.
 # It measures REQ-SAF-005, REQ-SAF-008 and REQ-SAF-009 on the board; it implements none of them.
@@ -146,7 +153,7 @@ TRACE_FLAGS ?=
 trace:
 	$(PYTHON) tools/trace.py $(TRACE_FLAGS)
 
-check: test lint coverage avr avr-sim avr-bench size trace
+check: test lint coverage avr avr-sim avr-bench avr-recal size trace
 
 # Mutation testing with Mull (docs/05-verification-plan.md §5). Not part of `make check`:
 # it takes several minutes. `make mutation MODULES=app/detector` runs one module.

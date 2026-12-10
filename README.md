@@ -386,6 +386,7 @@ Individual targets:
 | `make coverage` | Line coverage report in `build/coverage/index.html` |
 | `make avr` | Cross-compiles `build/avr/gasguard.hex` for the ATmega328P |
 | `make avr-sim` | Simulation image `build/avr-sim/gasguard_sim.hex`: the MQ-5 channel reads the potentiometer on A2 (bench only, FMEA F41); with its two 330 Ω resistors (`docs/07-hardware.md`) the left end stop reads 0 %LEL and the right one 100 %LEL |
+| `make avr-recal` | RECAL bench image `build/avr-recal/gasguard_recal.hex`: default MQ-5 zero 135 raw instead of 111, so `ZERO_LOW` and `NORMAL RECAL` show after 1 h of clean air while no configuration is stored; a calibration in it can still be accepted (bench only, FMEA F49) |
 | `make avr-bench` | Bench image `build/avr-bench/gasguard_bench.hex`: timing and stack statistics on the UART, faults injected on command (bench only, FMEA F49) |
 | `make size` | Checks flash and RAM against the budget of REQ-NFR-005 |
 | `make trace` | Regenerates `docs/traceability.md`; `--allow-gaps` until Day 5 |

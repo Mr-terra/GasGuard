@@ -39,6 +39,17 @@
 #ifdef GG_SIM_POT
 /** @brief Default MQ-5 zero, raw (simulation: the potentiometer left end stop). @req REQ-FUN-003 */
 #define CONFIG_ZERO_MQ5_DEFAULT 36u
+#elif defined(GG_RECAL_TEST)
+/**
+ * @brief Default MQ-5 zero, raw, of the RECAL bench image only (`make avr-recal`, test report).
+ *
+ * 135 is more than 5 LSB above clean air (about 111 to 125 on the bench), so ZERO_LOW
+ * and RECAL come after 1 h (REQ-FUN-007), and within 30 raw of the lowest clean air,
+ * so a calibration in this image can still be accepted (REQ-CAL-004). Used only while
+ * no valid configuration is stored. Never left on the board (FMEA F49).
+ * @req REQ-FUN-003
+ */
+#define CONFIG_ZERO_MQ5_DEFAULT 135u
 #else
 /** @brief Default MQ-5 zero, raw (lowest clean-air value on the bench, 2.5 days). @req REQ-FUN-003 */
 #define CONFIG_ZERO_MQ5_DEFAULT 111u
