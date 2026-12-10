@@ -47,7 +47,9 @@ typedef enum {
     EVENTLOG_CHANNEL_RECOVERED = 8,  /**< A gas channel is back in service; arg is the channel index (REQ-SAF-002). */
     EVENTLOG_BANDGAP = 9,  /**< First bandgap measurement out of tolerance since boot; arg is the raw value, 0 if the read failed (REQ-SAF-004, REQ-LOG-001). */
     EVENTLOG_MAINT_PEAK = 10,  /**< End of MAINTENANCE: highest reading of one channel during it; arg packs the channel and the peak (REQ-LOG-001). */
-    EVENTLOG_ZERO_LOW = 11  /**< A channel stayed more than 5 LSB under its zero for 1 h; arg packs the channel and the lowest filtered raw value, as a PEAK (REQ-FUN-007). */
+    EVENTLOG_ZERO_LOW = 11,  /**< A channel stayed more than 5 LSB under its zero for 1 h; arg packs the channel and the lowest filtered raw value, as a PEAK (REQ-FUN-007). */
+    EVENTLOG_CAL = 12,  /**< A step of the zero calibration; arg packs the step and its detail (EVENTLOG_CAL_START ..., REQ-CAL-001 .. REQ-CAL-005). */
+    EVENTLOG_CAL_ZERO = 13  /**< Offset measured by a calibration at the end of its 72 h; arg packs the channel and the value, as a PEAK; 4095 means no usable sample in the 72 h (REQ-CAL-004, REQ-CAL-005). */
 } eventlog_code_t;
 
 /**
@@ -58,8 +60,26 @@ typedef enum {
 #define EVENTLOG_PEAK_CHANNEL_SHIFT 12u
 #define EVENTLOG_PEAK_VALUE_MASK 0x0FFFu
 
+/**
+ * @brief Argument of EVENTLOG_CAL: the step in the top 4 bits, its detail in the low 12 bits.
+ *
+ * CANCELLED gives the cause: the detector state that cancelled it, with the
+ * values of a MODE entry (2 ALARM_1, 3 ALARM_2, 4 FAULT, 5 MAINTENANCE), or
+ * EVENTLOG_CAL_BY_CHANNEL plus the index of an excluded channel. REFUSED gives
+ * the first channel that failed a check. The other steps give 0.
+ */
+#define EVENTLOG_CAL_STEP_SHIFT 12u
+#define EVENTLOG_CAL_START 0u         /**< Started by the gesture (REQ-CAL-001). */
+#define EVENTLOG_CAL_STORED 1u        /**< Accepted and stored (REQ-CAL-005). */
+#define EVENTLOG_CAL_CANCELLED 2u     /**< Cancelled, offsets kept (REQ-CAL-003). */
+#define EVENTLOG_CAL_REFUSED 3u       /**< A result outside the guards, offsets kept (REQ-CAL-004). */
+#define EVENTLOG_CAL_TIMEOUT 4u       /**< No long press within 10 min, offsets kept (REQ-CAL-005). */
+#define EVENTLOG_CAL_STORE_FAILED 5u  /**< Accepted, but the EEPROM write failed: offsets in use kept (REQ-CAL-005). */
+/** @brief Detail of a cancel by an excluded channel: this value plus the channel index. */
+#define EVENTLOG_CAL_BY_CHANNEL 8u
+
 /** @brief Last valid event code: the log refuses higher codes and the CLI sizes its name table on it. */
-#define EVENTLOG_CODE_LAST EVENTLOG_ZERO_LOW
+#define EVENTLOG_CODE_LAST EVENTLOG_CAL_ZERO
 
 /** @brief One logged event. */
 typedef struct {

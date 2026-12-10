@@ -49,7 +49,14 @@ void setUp(void)
 
 void tearDown(void) {}
 
-/** @brief One pass of the main loop at 100 ms, with the touch and button pressed or not. */
+/**
+ * @brief One pass of the main loop at 100 ms, with the touch pressed or not and the button released.
+ *
+ * The button module is active high: false is released. (Written as true before
+ * the module was read as active high, f76d65a: the button was then held through
+ * every scenario, which the calibration gesture lock now rightly refuses with
+ * the touch, REQ-CAL-001.)
+ */
 static void d4_tick(bool touch_pressed)
 {
     /* A real sensor is never exactly constant: alternate 2 LSB so the stuck check stays quiet. */
@@ -58,7 +65,7 @@ static void d4_tick(bool touch_pressed)
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ5, raw));
     TEST_ASSERT_EQUAL_INT(GG_OK, hal_adc_fake_set_value(FIRMWARE_ADC_MQ2, raw));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_sample(&d4_fw, sc_now));
-    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_inputs(&d4_fw, sc_now, true, touch_pressed));
+    TEST_ASSERT_EQUAL_INT(GG_OK, firmware_inputs(&d4_fw, sc_now, false, touch_pressed));
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_output(&d4_fw, sc_now));
     sc_now += SC_TICK_MS;
 }

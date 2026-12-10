@@ -6,7 +6,7 @@
  * the detector state, and passes them in with the time. This keeps the timing
  * rules testable on the PC (REQ-NFR-001).
  *
- * @req REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007
+ * @req REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-CAL-001
  */
 #ifndef HMI_H
 // DEV-02: include guard, not an unused macro
@@ -18,12 +18,23 @@
 
 #include "app/detector/detector.h"
 #include "common/gg_types/gg_types.h"
+#include "services/zerocal/zerocal.h"
 
 /** @brief A press shorter than this is a short press (REQ-HMI-004), in milliseconds. */
 #define HMI_SHORT_PRESS_MAX_MS 1000u
 
 /** @brief A press held this long is a long press (REQ-HMI-005, REQ-HMI-006), in milliseconds. */
 #define HMI_LONG_PRESS_MS 3000u
+
+/** @brief Button and touch held together this long start a zero calibration (REQ-CAL-001), in milliseconds. */
+#define HMI_CAL_GESTURE_MS 5000u
+
+/**
+ * @brief The button and the touch must be pressed less than this apart to make the gesture
+ *        (REQ-CAL-001), in milliseconds. An input held longer before the other one is pressed
+ *        (stuck, F26) makes neither the gesture nor the lock.
+ */
+#define HMI_CAL_PAIR_MS 1000u
 
 /** @brief An ALARM_2 buzzer silence lasts at most this long (REQ-HMI-004), in milliseconds. */
 #define HMI_ALARM_2_SILENCE_MAX_MS 60000u
@@ -60,6 +71,24 @@ typedef struct {
     bool long_sent; /**< True once the long press was reported for this press. */
     uint32_t since_ms; /**< Time of the start of this press. */
 } hmi_press_t;
+
+/**
+ * @brief Tracking of the calibration gesture: button and touch pressed together (REQ-CAL-001).
+ *
+ * A pair is two presses that start less than HMI_CAL_PAIR_MS apart. Locked from
+ * the start of a pair until both inputs are released: while locked, the long
+ * presses of each input must not act (no functional test, no MAINTENANCE).
+ */
+typedef struct {
+    bool button;        /**< Button level at the last step. */
+    bool touch;         /**< Touch level at the last step. */
+    bool paired;        /**< Both held, pressed less than HMI_CAL_PAIR_MS apart. */
+    bool locked;        /**< A pair was made since both were last released. */
+    bool sent;          /**< The gesture was reported for this pair. */
+    uint32_t button_ms; /**< Start of the current button press. */
+    uint32_t touch_ms;  /**< Start of the current touch press. */
+    uint32_t since_ms;  /**< Start of this pair: the press of the second input. */
+} hmi_combo_t;
 
 /** @brief Buzzer silence granted by a short press. Owned by the caller. */
 typedef struct {
@@ -99,6 +128,39 @@ gg_status_t hmi_press_init(hmi_press_t *press);
 // DEV-05: app API, called by the firmware and tests; cppcheck sees one caller at this stage
 // cppcheck-suppress misra-c2012-8.7
 gg_status_t hmi_press_step(hmi_press_t *press, bool pressed, uint32_t now_ms, hmi_press_event_t *event);
+
+/**
+ * @brief Reset the gesture tracking: nothing held, not locked.
+ * @param combo  Tracker. Must not be NULL.
+ * @return GG_OK or GG_ERR_NULL.
+ * @req REQ-CAL-001
+ */
+// DEV-05: app API, called by the firmware and tests; cppcheck sees one caller at this stage
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t hmi_combo_init(hmi_combo_t *combo);
+
+/**
+ * @brief Feed the debounced levels of both inputs; report the gesture once, and the lock.
+ *
+ * The gesture is reported once per pair, when both have been held together for
+ * HMI_CAL_GESTURE_MS from the press of the second one. A pair needs the two presses
+ * to start less than HMI_CAL_PAIR_MS apart, so an input stuck held makes no gesture
+ * and no lock with the other one (FMEA F26). Releasing one input ends the pair. The
+ * lock is set from the start of a pair and stays set until both are released.
+ *
+ * @param combo        Tracker. Must not be NULL.
+ * @param button       Debounced button level: true while pressed.
+ * @param touch        Debounced touch level: true while touched.
+ * @param now_ms       Current time.
+ * @param out_gesture  Receives true on the step that completes the gesture. Must not be NULL.
+ * @param out_locked   Receives true while the long presses must not act. Must not be NULL.
+ * @return GG_OK or GG_ERR_NULL.
+ * @req REQ-CAL-001
+ */
+// DEV-05: app API, called by the firmware and tests; cppcheck sees one caller at this stage
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t hmi_combo_step(hmi_combo_t *combo, bool button, bool touch, uint32_t now_ms, bool *out_gesture,
+                           bool *out_locked);
 
 /**
  * @brief Reset the silence: the buzzer sounds as its pattern says.
@@ -178,20 +240,23 @@ typedef struct {
     bool test;               /**< The functional test is running (REQ-HMI-006). */
     bool extended;           /**< The warm-up is in its 60 s extension (REQ-ALM-007). */
     bool recal;              /**< A zero offset is out of date: ZERO_LOW was logged (REQ-HMI-011). */
+    zerocal_view_t cal;      /**< The zero calibration: phase, hours left, offsets (REQ-CAL-002, REQ-CAL-005). */
 } hmi_row_t;
 
 /**
- * @brief Text of the first row: the test, the warm-up extension, or the state.
+ * @brief Text of the first row: the test, the warm-up extension, the calibration, or the state.
  *
- * `RECAL` is added after `NORMAL` only, never in ALARM_1, ALARM_2 or FAULT,
- * where the state is what the operator must read (REQ-HMI-011). An unknown
- * state reads `FAULT`.
+ * In NORMAL only, a calibration shows `NORMAL CAL <h>H` while it runs and
+ * `Z <old MQ-5>><new MQ-5> <old MQ-2>><new MQ-2>` during its decision, cut at
+ * 16 characters (REQ-CAL-002, REQ-CAL-005); otherwise `RECAL` is added after
+ * `NORMAL`. Never in ALARM_1, ALARM_2 or FAULT, where the state is what the
+ * operator must read (REQ-HMI-011). An unknown state reads `FAULT`.
  *
  * @param row   Inputs. Must not be NULL.
  * @param out   Receives the zero-terminated text. Must not be NULL.
  * @param size  Size of out, at least HMI_ROW_TEXT_MAX.
  * @return GG_OK, GG_ERR_NULL, or GG_ERR_RANGE if size is too small.
- * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006
+ * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006 REQ-CAL-002 REQ-CAL-005
  */
 // DEV-05: app API, called by the display task in main.c and tests; cppcheck sees one caller at this stage
 // cppcheck-suppress misra-c2012-8.7

@@ -185,7 +185,8 @@ static void copy_text(char *dst, const char *src, uint8_t max)
 }
 
 /**
- * @brief Write to the LCD what changed since the last refresh (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007, REQ-HMI-011).
+ * @brief Write to the LCD what changed since the last refresh (REQ-HMI-001, REQ-HMI-002, REQ-ALM-007, REQ-HMI-011,
+ *        REQ-CAL-002, REQ-CAL-005).
  *
  * Only what changed is written: the LCD is on a slow I2C bus, and every write
  * costs time inside the cycle. A failed write is retried on the next refresh.
@@ -212,6 +213,9 @@ static void display_refresh(uint32_t now_ms)
     row.test = firmware_test_running(&fw);
     row.extended = firmware_warmup_extended(&fw);
     row.recal = firmware_recal(&fw);
+    if (firmware_cal_view(&fw, now_ms, &row.cal) != GG_OK) {
+        row.cal.phase = ZEROCAL_IDLE;   /* Fails only on a NULL pointer: show no calibration. */
+    }
     if (hmi_row_text(&row, row_text, HMI_ROW_TEXT_MAX) == GG_OK) {
         if (!shown.valid || !same_text(shown.row, row_text, HMI_ROW_TEXT_MAX)) {
             if (lcd_rgb_write_line(DISPLAY_ROW_STATE, row_text) == GG_OK) {
@@ -289,12 +293,18 @@ static gg_status_t task_cli(void)
     uint8_t byte = 0u;
     uint8_t n;
     cli_status_t snap;
+    cli_config_t config;
 
-    /* The snapshot of the `status` command is refreshed before the bytes are read
-     * (REQ-LOG-005). Both calls fail only on a NULL pointer, and both arguments are
-     * static objects: the result of cli_set_status() is ignored on purpose. */
+    /* The snapshot of the `status` command and the answer of `cfg` are refreshed
+     * before the bytes are read (REQ-LOG-005, REQ-LOG-006): a calibration stored
+     * since the boot changes the zero offsets (REQ-CAL-005). The calls fail only on
+     * a NULL pointer, and the arguments are static objects: the results of
+     * cli_set_status() and cli_set_config() are ignored on purpose. */
     if (firmware_status(&fw, &snap) == GG_OK) {
         (void)cli_set_status(&cli, &snap);
+    }
+    if (firmware_config(&fw, &config) == GG_OK) {
+        (void)cli_set_config(&cli, &config);
     }
     for (n = 0u; n < CLI_BYTES_PER_CYCLE; n++) {
         if (hal_uart_read_byte(&byte) == GG_OK) {
@@ -351,7 +361,7 @@ static gg_status_t boot(void)
         status = cli_init(&cli);
     }
     if (status == GG_OK) {
-        /* The configuration does not change after the boot: the `cfg` answer is set once (REQ-LOG-006). */
+        /* The `cfg` answer is set before the first command; task_cli() keeps it up to date (REQ-LOG-006). */
         cli_config_t config;
 
         status = firmware_config(&fw, &config);

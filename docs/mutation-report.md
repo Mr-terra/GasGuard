@@ -156,19 +156,19 @@ After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `
 |---|---|---|---|---|
 | `services/crc16` | 25 | 100 % | 100 % | 0 |
 | `app/channel_select` | 20 | 85 % | 95 % | 1 equivalent |
-| `app/cli` | 196 (Day 6) | 93 % (first run) | 95 % | 8 equivalent |
-| `services/zerocal` | 116 (Day 6) | 84 % (first run) | 96 % | 4 equivalent |
+| `app/cli` | 199 (Day 6) | 93 % (first run) | 96 % | 8 equivalent |
+| `services/zerocal` | 120 (Day 6) | 84 % (first run) | 96 % | 5 equivalent |
 | `services/scheduler` | 79 | 84 % | 94 % | 4 equivalent |
 | `app/detector` | 158 | 89 % | 93 % | 11 equivalent |
-| `app/hmi` | 168 (Day 6) | 85 % | 92 % | 12 equivalent |
+| `app/hmi` | 241 (Day 6) | 85 % | 93 % | 16 equivalent |
 | `services/calib` | 46 | 89 % | 91 % | 4 equivalent |
-| `app/firmware` | 571 (Day 6) | 79 % (first run) | 90 % | 52 equivalent, 1 accepted |
+| `app/firmware` | 716 (Day 6) | 79 % (first run) | 90 % | 66 equivalent, 2 accepted |
 | `services/eventlog` | 97 | 90 % | 90 % | 9 equivalent |
 | `services/config` | 111 (Day 6) | 87 % | 90 % | 10 equivalent |
 | `services/diag` | 99 | 79 % | 88 % | 11 equivalent |
 | `services/filter` | 69 | 81 % | 81 % | 13 equivalent |
 | `services/zerowatch` | 32 (Day 6) | 90 % | 90 % | 3 equivalent |
-| **Total** | **1787** | | **91 %** | **142 equivalent, 1 accepted** |
+| **Total** | **2012** | | **92 %** | **161 equivalent, 2 accepted** |
 
 Every survivor left is equivalent or accepted with its reason. No code bug was
 found. The triage added 23 tests to the pure-logic modules, and 8 tests plus
@@ -219,9 +219,38 @@ survivors (96 %). Line numbers are those of the final code.
 | `services/zerocal` | `zerocal.c:66` to `:68` | init loop bounds, direction, or the offsets set to 42 | Killed | `zerocal_init_sets_every_offset_whatever_the_memory_held` fills the state with garbage, then checks both channels of the view |
 | `services/zerocal` | `zerocal.c:95` | start loop bounds or direction | Killed | `zerocal_new_run_forgets_the_lowest_values_of_the_last_one`; the `<=` bound writes past the array, which the canary word after the state now catches in every test |
 | `services/zerocal` | `zerocal.c:171` | sample loop `<` into `<=` | Killed | The test samples are filled with 0xFF first, so a read past the arrays finds a usable low value and writes the canary |
-| `services/zerocal` | `zerocal.c:48`, `:169` | `elapsed < ZEROCAL_PAST_MS` into `<=` | Killed | `zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it` |
+| `services/zerocal` | `zerocal.c:48`, `:167` | `elapsed < ZEROCAL_PAST_MS` into `<=` | Killed | `zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it` |
 | `services/zerocal` | `zerocal.c:194` | channel of the result set to 42 | Killed | `zerocal_sample_stamped_before_the_start_is_ignored` checks the channel of a NONE step |
 | `services/zerocal` | `zerocal.c:65` | start time set to 42 at init | Equivalent | Read only in RUNNING and DECISION, and written when either starts |
 | `services/zerocal` | `zerocal.c:128` | `candidate > stored` into `>=` | Equivalent | Equal values give a distance of 0 either way |
 | `services/zerocal` | `zerocal.c:172` | `filtered < lowest` into `<=` | Equivalent | An equal value leaves the same lowest value |
 | `services/zerocal` | `zerocal.c:244` | `elapsed < 72 h` into `<=` | Equivalent | At exactly 72 h the time left is 0 ms, which rounds up to 0 hours either way |
+
+**Day 6, the calibration in the firmware (2026-12-10).**
+`make mutation MODULES="services/zerocal services/eventlog app/cli app/hmi app/firmware"`,
+then `app/hmi` and `app/firmware` again after the tests added by the triage.
+Final: `services/zerocal` 120 mutants, 5 survivors (96 %); `services/eventlog`
+97, 9 (90 %); `app/cli` 199, 8 (96 %); `app/hmi` 241, 16 (93 %); `app/firmware`
+716, 68 (90 %). The eventlog and cli survivors are the recorded equivalents
+(`cli.c` lines moved by 1 to 25: `:58`, `:86`, `:98`, `:131`, `:259`, `:274`,
+`:379`, `:380`). Line numbers below are those of the final code.
+
+| Module | Location | Mutant | Decision | Reason or test |
+|---|---|---|---|---|
+| `app/hmi` | `hmi.c:211` | gap between the presses `+` into `-` | Killed | `hmi_combo_presses_999_ms_apart_pair_and_1000_ms_apart_do_not` now also starts with the touch and presses the button 500 ms later: `0 - 500` wraps and would refuse the pair |
+| `app/firmware` | `firmware.c:703` | uptime of a `CAL` entry set to 42 | Killed | `firmware_both_inputs_held_5_s_in_normal_start_a_calibration` checks the stamp of `CAL 0 0` within 1 s |
+| `app/firmware` | `firmware.c:803` | configuration source after a store set to 42 | Killed | `firmware_clean_72_h_and_a_long_press_store_the_new_offsets` checks that `cfg` reports copy A |
+| `app/firmware` | `firmware.c:804` | channel loop after a store `++` into `--` (MQ-5 only) | Killed | Same test: the MQ-2 now reads 50 LSB over its new offset as 5.0 %LEL |
+| `app/firmware` | `firmware.c:864` | `CAL_ZERO` loop `<` into `<=` (a third entry) | Killed | Same test: exactly 2 `CAL_ZERO` entries |
+| `app/firmware` | `firmware.c:921` | `zerocal_init()` of a corrupted run removed | Killed | `firmware_corrupted_calibration_is_an_internal_fault_not_a_reset`: without it the FAULT cancels the run one sample later and logs `CAL 2 4` |
+| `services/zerocal` | `zerocal.c:55` | `elapsed` initialised to 42 | Equivalent | Used only for a time before the start: 42 ms instead of 0 still reads as inside the run, before the 10 min, and 72 hours left |
+| `app/hmi` | `hmi.c:180`, `:182` to `:185` | a gesture field set to 42 at init | Equivalent | The pair, its start and the press times are written by the step that makes a pair, before any read |
+| `app/hmi` | `hmi.c:513` | `n < 5` into `<=` in `row_number()` | Equivalent | An offset has at most 4 digits (ceiling 160, raw at most 1023): the loop ends on `rest == 0` first |
+| `app/firmware` | `firmware.c:697`, `:726` | queue bound `<` into `<=` | Equivalent | One event queues at most 3 entries and the queue empties at one per sample, so it never holds 4 (F58); the shift copies a slot past the count, never read |
+| `app/firmware` | `firmware.c:798`, `:804` | channel loops `<` into `<=` at the store | Equivalent | One write past the arrays, as the boot loops recorded above: `config_store()` encodes the named fields only, and the calibration and zero watch written past the arrays land in the next fields of the state, written again before they are read. A mutant only: the code loops on `FIRMWARE_CHANNELS` |
+| `app/firmware` | `firmware.c:749`, `:761`, `:762`, `:895`, `:1241`, `:1294`, `:1295` | a local set to 42 before the call that writes it | Equivalent | `detector_fault_code()`, `diag_is_faulty()`, `diag_stuck_only()`, `cal_cancel_cause()`, `maint_peak_log_next()` and `hmi_combo_step()` write them; they fail only on a NULL pointer |
+| `app/firmware` | `firmware.c:1068` | time of the accepting long press set to 42 | Accepted | 42 reads as before the decision, so a long press made after the 10 min but before the sample that ends the decision (at most 100 ms on the board) would still store. The test harness samples every 60 s and cannot place a press in that window; the offsets stored are validated either way (F54, F57) |
+
+The other survivors are the equivalents recorded above, at line numbers moved
+by the change.
+

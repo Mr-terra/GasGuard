@@ -32,8 +32,17 @@
  * state and the silence; the functional test can only release the relay, never
  * energise it, so a real alarm is never hidden by a test.
  *
+ * The zero calibration runs beside the detection and never changes it. Button
+ * and touch held for 5 s in NORMAL start it; every sample gives it the filtered
+ * values. Any state but NORMAL cancels it, except the FAULT whose only cause is
+ * stuck channels (calm air, ADR-9); so does a channel out for a real fault. After
+ * 72 h the result is offered for 10 min, and a long press stores it in the
+ * configuration, puts the new offsets in use and clears RECAL. Its log entries
+ * wait in a small queue and are written one per sample (FMEA F47).
+ *
  * @req REQ-SAF-006 REQ-SAF-007 REQ-SAF-008 REQ-SAF-009 REQ-ALM-001 REQ-ALM-007 REQ-SAF-001
  * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008 REQ-HMI-009 REQ-HMI-010
+ * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -308,6 +317,30 @@ static gg_status_t boot_start_detector(firmware_t *fw, const config_t *cfg, uint
 }
 
 /**
+ * @brief Put the zero offset of the configuration in use on one channel, with its compiled-in gain.
+ * @param fw  Firmware state, with its configuration.
+ * @param ch  Channel index.
+ * @return GG_OK, or the calibration error.
+ * @req REQ-FUN-003
+ */
+static gg_status_t channel_calib_init(firmware_t *fw, uint8_t ch)
+{
+    /* With the gain CALIB_GAIN_ONE, one raw LSB above the zero is 0.1 %LEL; only
+     * the simulation potentiometer has another gain. */
+    static const uint16_t k_gain_q8[FIRMWARE_CHANNELS] = {
+        [FIRMWARE_CHANNEL_MQ5] = FIRMWARE_GAIN_Q8_MQ5,
+        [FIRMWARE_CHANNEL_MQ2] = FIRMWARE_GAIN_Q8_MQ2
+    };
+    calib_config_t calib_cfg;
+
+    calib_cfg.temp_ref_raw = FIRMWARE_TEMP_REF_RAW;
+    calib_cfg.temp_coef_q8 = FIRMWARE_TEMP_COEF_Q8;
+    calib_cfg.zero_raw = fw->config.zero_raw[ch];
+    calib_cfg.gain_q8 = k_gain_q8[ch];
+    return calib_init(&fw->calib[ch], &calib_cfg);
+}
+
+/**
  * @brief Initialise the filter, the diagnostic and the calibration of each channel.
  *
  * The zero offsets come from the configuration loaded just before (fw->config),
@@ -319,13 +352,6 @@ static gg_status_t boot_start_detector(firmware_t *fw, const config_t *cfg, uint
  */
 static gg_status_t boot_init_channels(firmware_t *fw)
 {
-    /* With the gain CALIB_GAIN_ONE, one raw LSB above the zero is 0.1 %LEL; only
-     * the simulation potentiometer has another gain. */
-    static const uint16_t k_gain_q8[FIRMWARE_CHANNELS] = {
-        [FIRMWARE_CHANNEL_MQ5] = FIRMWARE_GAIN_Q8_MQ5,
-        [FIRMWARE_CHANNEL_MQ2] = FIRMWARE_GAIN_Q8_MQ2
-    };
-    calib_config_t calib_cfg;
     gg_status_t status = GG_OK;
     uint8_t ch;
 
@@ -338,17 +364,13 @@ static gg_status_t boot_init_channels(firmware_t *fw)
     fw->temp_raw = 0u;
     fw->temp_valid = false;
 
-    calib_cfg.temp_ref_raw = FIRMWARE_TEMP_REF_RAW;
-    calib_cfg.temp_coef_q8 = FIRMWARE_TEMP_COEF_Q8;
     for (ch = 0u; (status == GG_OK) && (ch < FIRMWARE_CHANNELS); ch++) {
-        calib_cfg.zero_raw = fw->config.zero_raw[ch];
-        calib_cfg.gain_q8 = k_gain_q8[ch];
         status = filter_init(&fw->filter[ch]);
         if (status == GG_OK) {
             status = diag_init(&fw->diag[ch]);
         }
         if (status == GG_OK) {
-            status = calib_init(&fw->calib[ch], &calib_cfg);
+            status = channel_calib_init(fw, ch);
         }
         if (status == GG_OK) {
             status = zerowatch_init(&fw->zero_watch[ch]);
@@ -409,6 +431,17 @@ static gg_status_t boot_init_inputs(firmware_t *fw)
     if (status == GG_OK) {
         status = hmi_silence_init(&fw->silence);
     }
+    if (status == GG_OK) {
+        status = hmi_combo_init(&fw->combo);
+    }
+    if (status == GG_OK) {
+        /* A reset ends any calibration: it starts again from IDLE (REQ-CAL-003). */
+        status = zerocal_init(&fw->cal);
+    }
+    fw->cal_start_pending = false;
+    fw->cal_accept_pending = false;
+    fw->cal_accept_ms = 0u;
+    fw->cal_log_count = 0u;
     fw->reset_pending = false;
     fw->maint_pending = false;
     fw->maint_start_ms = 0u;
@@ -617,9 +650,12 @@ static void maint_peak_track(firmware_t *fw, const firmware_gas_t *gas, detector
  *
  * @param fw      Firmware state.
  * @param now_ms  Current time.
+ * @return true when a PEAK entry was written (or tried) in this sample.
  */
-static void maint_peak_log_next(firmware_t *fw, uint32_t now_ms)
+static bool maint_peak_log_next(firmware_t *fw, uint32_t now_ms)
 {
+    bool written = false;
+
     if (fw->maint_peak_next < FIRMWARE_CHANNELS) {
         uint8_t ch = fw->maint_peak_next;
         /* The peak starts at 0 and only grows, so it is never negative. */
@@ -634,7 +670,259 @@ static void maint_peak_log_next(firmware_t *fw, uint32_t now_ms)
         event.arg = (uint16_t)(((uint16_t)ch << EVENTLOG_PEAK_CHANNEL_SHIFT) | peak);
         (void)eventlog_append(&event);
         fw->maint_peak_next++;
+        written = true;
     }
+    return written;
+}
+
+/** @brief What a calibration log entry says: its code and the two parts of its argument. */
+typedef struct {
+    eventlog_code_t code; /**< EVENTLOG_CAL or EVENTLOG_CAL_ZERO. */
+    uint16_t high;        /**< Step (CAL) or channel (CAL_ZERO): top 4 bits of the argument. */
+    uint16_t low;         /**< Detail (CAL) or value (CAL_ZERO): low 12 bits of the argument. */
+} firmware_cal_entry_t;
+
+/**
+ * @brief Queue a calibration log entry; cal_log_next() writes it from the next sample on, one per sample.
+ *
+ * A full queue drops the entry: it is a record, never a reason to stop the sample.
+ *
+ * @param fw      Firmware state.
+ * @param now_ms  Current time, the stamp of the entry.
+ * @param what    Code and argument parts.
+ * @req REQ-CAL-001 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005 REQ-LOG-001
+ */
+static void cal_log_push(firmware_t *fw, uint32_t now_ms, const firmware_cal_entry_t *what)
+{
+    if (fw->cal_log_count < FIRMWARE_CAL_LOG_MAX) {
+        eventlog_entry_t *entry = &fw->cal_log[fw->cal_log_count];
+        uint32_t arg = what->high;
+
+        arg <<= EVENTLOG_CAL_STEP_SHIFT;
+        arg |= (uint32_t)what->low & EVENTLOG_PEAK_VALUE_MASK;
+        entry->uptime_s = now_ms / FIRMWARE_MS_PER_S;
+        entry->code = what->code;
+        entry->arg = (uint16_t)arg;
+        fw->cal_log_count++;
+    }
+}
+
+/**
+ * @brief Write the oldest queued calibration entry (FMEA F47).
+ *
+ * A failed write is ignored, as for a PEAK: the record is lost, never the
+ * protection (F44).
+ *
+ * @param fw  Firmware state.
+ * @req REQ-LOG-001 REQ-SAF-008
+ */
+static void cal_log_next(firmware_t *fw)
+{
+    if (fw->cal_log_count > 0u) {
+        uint8_t i;
+
+        (void)eventlog_append(&fw->cal_log[0]);
+        fw->cal_log_count--;
+        for (i = 0u; i < fw->cal_log_count; i++) {
+            fw->cal_log[i] = fw->cal_log[i + 1u];
+        }
+    }
+}
+
+/**
+ * @brief Why a running calibration must be cancelled now, if it must (REQ-CAL-003).
+ *
+ * Any state but NORMAL cancels it, with that state as the detail, except the
+ * FAULT whose only cause is stuck channels: with the MQ sensors that is calm,
+ * clean air, the case being measured (ADR-9). A channel out for a real fault
+ * (open, short, read errors, range recovery) cancels it too, even while the
+ * other channel keeps the detector in NORMAL; a channel only stuck does not.
+ *
+ * @param fw      Firmware state.
+ * @param detail  Receives the detail of the CANCELLED entry when the result is true.
+ * @return true when the calibration must be cancelled.
+ * @req REQ-CAL-003
+ */
+static bool cal_cancel_cause(const firmware_t *fw, uint16_t *detail)
+{
+    detector_state_t state = firmware_state(fw);
+    detector_fault_code_t code = DET_FAULT_NONE;
+    bool cancel = false;
+
+    /* A failed read of the code leaves DET_FAULT_NONE: a FAULT then cancels (fail-safe). */
+    (void)detector_fault_code(&fw->det, &code);
+    if ((state != DET_STATE_NORMAL) && !((state == DET_STATE_FAULT) && (code == DET_FAULT_STUCK))) {
+        cancel = true;
+        *detail = (uint16_t)state;
+    } else {
+        uint8_t ch;
+
+        for (ch = 0u; (ch < FIRMWARE_CHANNELS) && !cancel; ch++) {
+            bool faulty = true;
+            bool stuck_only = false;
+
+            /* Both fail only on a NULL pointer; the defaults then cancel (fail-safe). */
+            (void)diag_is_faulty(&fw->diag[ch], &faulty);
+            (void)diag_stuck_only(&fw->diag[ch], &stuck_only);
+            if (faulty && !stuck_only) {
+                cancel = true;
+                *detail = EVENTLOG_CAL_BY_CHANNEL;
+                *detail += ch;
+            }
+        }
+    }
+    return cancel;
+}
+
+/**
+ * @brief Store the accepted offsets, put them in use, clear RECAL (REQ-CAL-005).
+ *
+ * The new configuration is the one in use with the two new offsets. If the
+ * EEPROM write fails, the offsets in use are kept and the failure is logged.
+ * An accept that comes after the 10 min is refused by the service: the next
+ * step logs the timeout.
+ *
+ * @param fw      Firmware state.
+ * @param now_ms  Current time, the stamp of the entry.
+ * @req REQ-CAL-005 REQ-CFG-001
+ */
+static void cal_accept(firmware_t *fw, uint32_t now_ms)
+{
+    zerocal_zeros_t zeros;
+
+    if (zerocal_accept(&fw->cal, fw->cal_accept_ms, &zeros) == GG_OK) {
+        config_t cfg = fw->config;
+        firmware_cal_entry_t entry = { .code = EVENTLOG_CAL, .high = EVENTLOG_CAL_STORE_FAILED, .low = 0u };
+        uint8_t ch;
+
+        for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
+            cfg.zero_raw[ch] = zeros.raw[ch];
+        }
+        if (config_store(&cfg) == GG_OK) {
+            fw->config = cfg;
+            fw->config_source = CONFIG_SRC_COPY_A;   /* Copy A now holds what is in use. */
+            for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
+                /* Both fail only on a NULL pointer or a zero gain, which cannot happen here. */
+                (void)channel_calib_init(fw, ch);
+                (void)zerowatch_init(&fw->zero_watch[ch]);
+            }
+            fw->recal = false;
+            entry.high = EVENTLOG_CAL_STORED;
+        }
+        cal_log_push(fw, now_ms, &entry);
+    }
+}
+
+/**
+ * @brief Log the end of a run or of a decision (REQ-CAL-004, REQ-CAL-005).
+ *
+ * At the end of the run both measured offsets are logged, accepted or not; a
+ * refusal adds the first channel that failed a check.
+ *
+ * @param fw      Firmware state.
+ * @param now_ms  Current time.
+ * @param result  What the step decided.
+ * @req REQ-CAL-004 REQ-CAL-005
+ */
+static void cal_report(firmware_t *fw, uint32_t now_ms, const zerocal_result_t *result)
+{
+    firmware_cal_entry_t entry = { .code = EVENTLOG_CAL, .high = EVENTLOG_CAL_TIMEOUT, .low = 0u };
+
+    if ((result->event == ZEROCAL_EVENT_READY) || (result->event == ZEROCAL_EVENT_REFUSED)) {
+        firmware_cal_entry_t zero = { .code = EVENTLOG_CAL_ZERO, .high = 0u, .low = 0u };
+        uint8_t ch;
+
+        for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
+            zero.high = ch;
+            zero.low = result->measured.raw[ch];
+            cal_log_push(fw, now_ms, &zero);
+        }
+    }
+    if (result->event == ZEROCAL_EVENT_REFUSED) {
+        entry.high = EVENTLOG_CAL_REFUSED;
+        entry.low = result->channel;
+        cal_log_push(fw, now_ms, &entry);
+    } else if (result->event == ZEROCAL_EVENT_TIMEOUT) {
+        cal_log_push(fw, now_ms, &entry);
+    } else {
+        /* NONE, or READY: the decision starts, nothing more to log. */
+    }
+}
+
+/**
+ * @brief Start the calibration asked for by the gesture, if the detector is still in NORMAL (REQ-CAL-001).
+ * @param fw      Firmware state.
+ * @param now_ms  Current time.
+ * @req REQ-CAL-001
+ */
+static void cal_start(firmware_t *fw, uint32_t now_ms)
+{
+    if (fw->cal_start_pending && (firmware_state(fw) == DET_STATE_NORMAL)) {
+        zerocal_zeros_t old_zero;
+        uint8_t ch;
+
+        for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
+            old_zero.raw[ch] = fw->config.zero_raw[ch];
+        }
+        /* Refused while one runs: a second gesture never restarts the 72 h. */
+        if (zerocal_start(&fw->cal, &old_zero, now_ms) == GG_OK) {
+            firmware_cal_entry_t entry = { .code = EVENTLOG_CAL, .high = EVENTLOG_CAL_START, .low = 0u };
+
+            cal_log_push(fw, now_ms, &entry);
+        }
+    }
+    fw->cal_start_pending = false;
+}
+
+/**
+ * @brief One sample of the calibration: start, accept, cancel, or the step of the service.
+ *
+ * Nothing here changes the detection: the readings go on with the stored
+ * offsets until a long press stores new ones (REQ-CAL-002).
+ *
+ * @param fw      Firmware state.
+ * @param now_ms  Current time.
+ * @param gas     Selection of this sample.
+ * A corrupted calibration state is an internal fault: the run is dropped and the
+ * detector latches FAULT at the next sample (relay de-energised), instead of a
+ * watchdog reset that would restart the warm-up with the alarms inhibited.
+ *
+ * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005 REQ-SAF-007
+ */
+static void sample_calibration(firmware_t *fw, uint32_t now_ms, const firmware_gas_t *gas)
+{
+    zerocal_view_t view;
+    uint16_t detail = 0u;
+
+    cal_start(fw, now_ms);
+    (void)zerocal_view(&fw->cal, now_ms, &view);   /* Fails only on a NULL pointer. */
+    /* The cancel first: a press asked in NORMAL never stores after an alarm in this sample. */
+    if ((view.phase != ZEROCAL_IDLE) && cal_cancel_cause(fw, &detail)) {
+        firmware_cal_entry_t entry = { .code = EVENTLOG_CAL, .high = EVENTLOG_CAL_CANCELLED, .low = detail };
+
+        (void)zerocal_cancel(&fw->cal);   /* Fails only on a NULL pointer. */
+        cal_log_push(fw, now_ms, &entry);
+    } else {
+        zerocal_sample_t sample;
+        zerocal_result_t result;
+        uint8_t ch;
+
+        if (fw->cal_accept_pending) {
+            cal_accept(fw, now_ms);
+        }
+        for (ch = 0u; ch < FIRMWARE_CHANNELS; ch++) {
+            sample.filtered_raw[ch] = fw->filtered_raw[ch];
+            sample.usable[ch] = gas->zero_usable[ch];
+        }
+        sample.now_ms = now_ms;
+        if (zerocal_step(&fw->cal, &sample, &result) == GG_OK) {
+            cal_report(fw, now_ms, &result);
+        } else {
+            (void)zerocal_init(&fw->cal);   /* Fails only on a NULL pointer. */
+            fw->pending_fault = DET_FAULT_INTERNAL;
+        }
+    }
+    fw->cal_accept_pending = false;
 }
 
 /**
@@ -764,18 +1052,42 @@ static gg_status_t sample_report_fault(firmware_t *fw, uint32_t now_ms)
 }
 
 /**
+ * @brief A long press in NORMAL: store the calibration during its decision, or run the functional test.
+ * @param fw      Firmware state.
+ * @param now_ms  Time of the long press.
+ * @req REQ-CAL-005 REQ-HMI-006
+ */
+static void act_long_in_normal(firmware_t *fw, uint32_t now_ms)
+{
+    zerocal_view_t view;
+
+    (void)zerocal_view(&fw->cal, now_ms, &view);   /* Fails only on a NULL pointer. */
+    if (view.phase == ZEROCAL_DECISION) {
+        /* This press answers the calibration: no functional test (REQ-CAL-005). */
+        fw->cal_accept_pending = true;
+        fw->cal_accept_ms = now_ms;
+    } else {
+        fw->test_running = true;
+        fw->test_start_ms = now_ms;
+    }
+}
+
+/**
  * @brief Act on a push-button event: acknowledge, reset request or functional test.
  *
  * A short press silences an alarm (REQ-HMI-004). A long press in ALARM_2 asks for
- * the latch reset (REQ-HMI-005); in NORMAL it starts the functional test (REQ-HMI-006).
- * Other states ignore a long press.
+ * the latch reset (REQ-HMI-005). In NORMAL it stores the offsets during the
+ * decision of a calibration (REQ-CAL-005), and starts the functional test
+ * otherwise (REQ-HMI-006); while the gesture lock is set it does neither
+ * (REQ-CAL-001). Other states ignore a long press.
  *
  * @param fw      Firmware state.
  * @param event   Event of the push button.
  * @param now_ms  Current time.
+ * @param locked  Button and touch were held together: the long press must not act in NORMAL.
  * @return GG_OK or the error of the silence.
  */
-static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms)
+static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms, bool locked)
 {
     detector_state_t state = firmware_state(fw);
     gg_status_t status = GG_OK;
@@ -785,9 +1097,8 @@ static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t 
     } else if (event == HMI_PRESS_LONG) {
         if (state == DET_STATE_ALARM_2) {
             fw->reset_pending = true;
-        } else if (state == DET_STATE_NORMAL) {
-            fw->test_running = true;
-            fw->test_start_ms = now_ms;
+        } else if ((state == DET_STATE_NORMAL) && !locked) {
+            act_long_in_normal(fw, now_ms);
         } else {
             /* No long-press action in the other states. */
         }
@@ -802,13 +1113,15 @@ static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t 
  *
  * The detector still refuses it when the gas is at or above AL1 - hysteresis; the request
  * is then dropped at the next sample.
+ * While the gesture lock is set, the touch is part of the gesture and asks for nothing (REQ-CAL-001).
  * @param fw      Firmware state.
  * @param event   Event of the touch sensor.
  * @param now_ms  Current time.
+ * @param locked  Button and touch were held together.
  */
-static void act_touch(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms)
+static void act_touch(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms, bool locked)
 {
-    if ((event == HMI_PRESS_LONG) && (firmware_state(fw) == DET_STATE_NORMAL)) {
+    if ((event == HMI_PRESS_LONG) && !locked && (firmware_state(fw) == DET_STATE_NORMAL)) {
         fw->maint_pending = true;
         fw->maint_start_ms = now_ms;
     }
@@ -915,7 +1228,7 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
 
 /**
  * @brief One sampling step.
- * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-FUN-004 REQ-FUN-007
+ * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-FUN-004 REQ-FUN-007 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005
  */
 gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms)
 {
@@ -925,6 +1238,7 @@ gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms)
         status = GG_ERR_NULL;
     } else {
         firmware_gas_t gas;
+        bool peak_written = false;
 
         /* The temperature is read first, so this sample's gas reading uses it. */
         sample_temperature(fw);
@@ -939,13 +1253,25 @@ gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms)
             detector_state_t before = firmware_state(fw);
 
             /* A peak queued by an earlier sample: written before this one can queue more. */
-            maint_peak_log_next(fw, now_ms);
+            peak_written = maint_peak_log_next(fw, now_ms);
             fw->last_conc = gas.max_conc;
             status = sample_detector_step(fw, now_ms, &gas);
             maint_peak_track(fw, &gas, before);
         }
         if (status == GG_OK) {
             status = sample_report_fault(fw, now_ms);
+        }
+        if ((status == GG_OK) && !peak_written) {
+            /* An entry queued by an earlier sample: at most one record (PEAK or
+             * calibration) per sample (F47). A long press can store the offsets
+             * just below in the same sample; with an entry still queued, that
+             * sample may pass 100 ms and log one false OVERRUN, never three in
+             * a row (F58). */
+            cal_log_next(fw);
+        }
+        if (status == GG_OK) {
+            /* After the detector, so this sample's state can cancel the calibration. */
+            sample_calibration(fw, now_ms, &gas);
         }
     }
     return status;
@@ -965,6 +1291,8 @@ static gg_status_t inputs_update(firmware_t *fw, uint32_t now_ms, bool button_ra
     bool touch_pressed = false;
     hmi_press_event_t button_event = HMI_PRESS_NONE;
     hmi_press_event_t touch_event = HMI_PRESS_NONE;
+    bool gesture = false;
+    bool locked = false;
     gg_status_t status = button_step(&fw->button_db, button_raw, now_ms, &button_pressed);
 
     if (status == GG_OK) {
@@ -977,10 +1305,16 @@ static gg_status_t inputs_update(firmware_t *fw, uint32_t now_ms, bool button_ra
         status = hmi_press_step(&fw->touch_press, touch_pressed, now_ms, &touch_event);
     }
     if (status == GG_OK) {
-        status = act_button(button_event, fw, now_ms);
+        status = hmi_combo_step(&fw->combo, button_pressed, touch_pressed, now_ms, &gesture, &locked);
     }
     if (status == GG_OK) {
-        act_touch(touch_event, fw, now_ms);
+        status = act_button(button_event, fw, now_ms, locked);
+    }
+    if (status == GG_OK) {
+        act_touch(touch_event, fw, now_ms, locked);
+        if (gesture && (firmware_state(fw) == DET_STATE_NORMAL)) {
+            fw->cal_start_pending = true;   /* Started at the next sample (REQ-CAL-001). */
+        }
         expire_test(fw, now_ms);
     }
     return status;
@@ -988,7 +1322,7 @@ static gg_status_t inputs_update(firmware_t *fw, uint32_t now_ms, bool button_ra
 
 /**
  * @brief Operator inputs.
- * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008
+ * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008 REQ-CAL-001 REQ-CAL-005
  */
 gg_status_t firmware_inputs(firmware_t *fw, uint32_t now_ms, bool button_raw, bool touch_raw)
 {
@@ -1287,6 +1621,22 @@ bool firmware_recal(const firmware_t *fw)
         recal = fw->recal;
     }
     return recal;
+}
+
+/**
+ * @brief What the display shows of the calibration.
+ * @req REQ-CAL-002 REQ-CAL-005
+ */
+gg_status_t firmware_cal_view(const firmware_t *fw, uint32_t now_ms, zerocal_view_t *view)
+{
+    gg_status_t status = GG_OK;
+
+    if ((fw == NULL) || (view == NULL)) {
+        status = GG_ERR_NULL;
+    } else {
+        status = zerocal_view(&fw->cal, now_ms, view);
+    }
+    return status;
 }
 
 /**

@@ -10,8 +10,9 @@
  * fail their checksum and are skipped. Each line is formatted into a small
  * local buffer by hand (no printf, to keep the flash small) and sent with the
  * transmit function the caller gives. The text is handled as bytes, with the
- * ASCII codes named below. A PEAK argument packs two values and is printed as
- * "<channel> <peak>", so the operator never decodes it by hand. `status` answers
+ * ASCII codes named below. A PEAK, ZERO_LOW, CAL or CAL_ZERO argument packs two
+ * values and is printed as two numbers ("<channel> <peak>", "<step> <detail>"),
+ * so the operator never decodes it by hand. `status` answers
  * at once from the snapshot the caller keeps up to date; sent during a `log`
  * dump, it may find the transmit buffer full and be lost, so it is sent again.
  * `cfg` answers the same way from the configuration the caller gives: it only
@@ -121,6 +122,8 @@ static const char *code_name(eventlog_code_t code)
         [EVENTLOG_BANDGAP] = "BANDGAP",
         [EVENTLOG_MAINT_PEAK] = "PEAK",
         [EVENTLOG_ZERO_LOW] = "ZERO_LOW",
+        [EVENTLOG_CAL] = "CAL",
+        [EVENTLOG_CAL_ZERO] = "CAL_ZERO",
     };
     const char *name = "UNKNOWN";
     uint8_t index = (uint8_t)code;
@@ -131,12 +134,29 @@ static const char *code_name(eventlog_code_t code)
     return name;
 }
 
+/* CAL packs its step where PEAK packs its channel: one split prints them all. */
+#if EVENTLOG_CAL_STEP_SHIFT != EVENTLOG_PEAK_CHANNEL_SHIFT
+#error "CAL and PEAK arguments must be packed the same way"
+#endif
+
+/**
+ * @brief Whether the argument of a code packs two values (REQ-LOG-004).
+ * @param code  Event code.
+ * @return true for PEAK, ZERO_LOW, CAL and CAL_ZERO.
+ * @req REQ-LOG-004
+ */
+static bool is_packed(eventlog_code_t code)
+{
+    return (code == EVENTLOG_MAINT_PEAK) || (code == EVENTLOG_ZERO_LOW) || (code == EVENTLOG_CAL)
+           || (code == EVENTLOG_CAL_ZERO);
+}
+
 /**
  * @brief Print one entry: "<slot> <uptime_s> <code> <arg>" and the line end.
  *
- * A PEAK or ZERO_LOW argument packs two values: it is printed as "<channel> <value>",
- * so the operator reads the peak in 0.1 %LEL, or the lowest raw value, without
- * decoding it.
+ * A packed argument is printed as two numbers: "<channel> <value>" for PEAK,
+ * ZERO_LOW and CAL_ZERO, "<step> <detail>" for CAL, so the operator reads them
+ * without decoding.
  */
 static gg_status_t print_entry(uint8_t slot, const eventlog_entry_t *entry, cli_write_fn write)
 {
@@ -149,7 +169,7 @@ static gg_status_t print_entry(uint8_t slot, const eventlog_entry_t *entry, cli_
     out_byte(&out, CLI_ASCII_SPACE);
     out_text(&out, code_name(entry->code));
     out_byte(&out, CLI_ASCII_SPACE);
-    if ((entry->code == EVENTLOG_MAINT_PEAK) || (entry->code == EVENTLOG_ZERO_LOW)) {
+    if (is_packed(entry->code)) {
         out_uint32(&out, (uint32_t)entry->arg >> EVENTLOG_PEAK_CHANNEL_SHIFT);
         out_byte(&out, CLI_ASCII_SPACE);
         out_uint32(&out, (uint32_t)entry->arg & EVENTLOG_PEAK_VALUE_MASK);

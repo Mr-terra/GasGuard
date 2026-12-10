@@ -16,7 +16,7 @@ dropped. `docs/traceability.md` lists every test of a requirement.
 
 "n/a" means the category does not apply to that requirement, and the cell
 says why. "Board" means the case can only be checked on the hardware; the
-result is in `docs/test-report.md`. Updated 2026-11-27.
+result is in `docs/test-report.md`. Updated 2026-12-10.
 
 ## Measurement
 
@@ -73,6 +73,16 @@ result is in `docs/test-report.md`. Updated 2026-11-27.
 | REQ-HMI-009 MAINTENANCE output | `firmware_gas_is_shown_during_maintenance_but_not_output` | `detector_maintenance_keeps_relay_and_ignores_alarms` | `detector_maintenance_keeps_relay_and_ignores_alarms` | `detector_gas_after_maintenance_alarms_three_samples_after_its_end` | n/a: no numeric limit (the 10 minutes are REQ-HMI-010) |
 | REQ-HMI-010 MAINTENANCE ends after 10 min | `firmware_maintenance_ends_after_ten_minutes_not_before` | `detector_maintenance_holds_until_the_timer_expires` | `detector_maintenance_holds_until_the_timer_expires` | `firmware_touch_held_during_maintenance_does_not_extend_it` | 598 s and 602 s (same test) |
 | REQ-HMI-011 RECAL next to NORMAL | `hmi_row_shows_recal_next_to_normal`, `firmware_recal_is_set_by_zero_low_and_cleared_by_a_new_boot` | `hmi_row_rejects_null_and_a_short_buffer`, `firmware_five_lsb_under_the_zero_logs_nothing` (no RECAL) | `hmi_row_shows_recal_only_next_to_normal` (WARMUP, MAINT, TEST keep their text) | `hmi_row_hides_recal_in_the_alarms_and_in_fault` (the alarm is never hidden), `hmi_row_of_an_unknown_state_reads_fault` | `firmware_recal_is_set_by_zero_low_and_cleared_by_a_new_boot` (1 s before and after the hour) |
+
+## Zero calibration
+
+| Requirement | Positive | Negative | False positive | False negative | Limits |
+|---|---|---|---|---|---|
+| REQ-CAL-001 gesture starts the run, lock | `firmware_both_inputs_held_5_s_in_normal_start_a_calibration`, `hmi_combo_both_held_5_s_report_the_gesture_once_not_before` | `firmware_gesture_outside_normal_starts_nothing`, `hmi_combo_rejects_null` | `firmware_button_alone_or_touch_alone_never_starts_a_calibration`, `firmware_both_inputs_held_start_neither_the_test_nor_maintenance`, `hmi_combo_release_of_one_input_restarts_the_5_s` | `hmi_combo_new_hold_after_a_release_reports_again`, `hmi_combo_stays_locked_until_both_inputs_are_released` | `firmware_gesture_of_4_9_s_starts_nothing_and_5_s_does`, `hmi_combo_gesture_holds_across_the_clock_wrap` |
+| REQ-CAL-002 72 h, `CAL` and hours left, lowest value | `zerocal_clean_run_is_ready_at_72_h_with_the_lowest_values`, `hmi_row_shows_cal_and_the_hours_left_next_to_normal` | `zerocal_without_a_start_nothing_ever_happens`, `zerocal_unusable_samples_are_never_kept` | `firmware_gesture_during_a_calibration_does_not_restart_it`, `hmi_row_hides_the_calibration_outside_normal_and_during_the_test` | `zerocal_keeps_the_lowest_value_of_each_channel_on_its_own`, `firmware_long_press_during_the_run_still_runs_the_functional_test` | `zerocal_view_gives_the_hours_left_rounded_up_and_the_offsets`, `zerocal_run_and_decision_hold_across_the_timer_wrap`, `zerocal_sample_exactly_half_the_timer_range_after_the_start_is_taken_as_before_it` |
+| REQ-CAL-003 cancel causes, reset | `firmware_alarm_1_cancels_the_calibration_and_keeps_the_offsets`, `firmware_maintenance_cancels_the_calibration`, `firmware_latched_fault_cancels_the_calibration` | `zerocal_cancel_returns_to_idle_and_nothing_follows` | `firmware_stuck_channels_and_their_fault_do_not_cancel_the_calibration` | `firmware_open_channel_cancels_the_calibration_with_its_channel`, `firmware_reset_ends_the_calibration_without_storing` | n/a: each cause is a state, no numeric limit |
+| REQ-CAL-004 ceilings and ±30 raw | `zerocal_change_of_30_is_accepted_and_31_refused_both_ways_on_the_mq5` | `zerocal_start_with_an_offset_above_its_ceiling_is_refused`, `zerocal_channel_without_a_usable_sample_is_refused` | `zerocal_both_channels_refused_report_the_mq5_first` | `zerocal_slow_leak_on_the_mq2_is_refused_and_the_mq5_with_it`, `firmware_slow_leak_during_the_calibration_is_refused_and_logged` | `zerocal_ceilings_160_and_80_are_accepted_161_and_81_refused`, `zerocal_change_of_30_is_accepted_and_31_refused_both_ways_on_the_mq2`, `zerocal_offsets_near_0_and_near_1023_never_wrap` |
+| REQ-CAL-005 decision, store, timeout | `firmware_clean_72_h_and_a_long_press_store_the_new_offsets`, `firmware_accepted_calibration_clears_recal_and_rearms_the_zero_watch`, `hmi_row_shows_the_old_and_new_offsets_during_the_decision` | `zerocal_accept_outside_the_decision_is_refused`, `firmware_failed_store_is_logged_and_keeps_the_offsets` | `firmware_long_press_during_the_run_still_runs_the_functional_test` | `firmware_no_long_press_in_10_min_logs_the_timeout_and_keeps_the_offsets` | `zerocal_decision_times_out_at_10_min_not_before`, `zerocal_accept_in_the_last_millisecond_of_the_decision_is_taken`, `zerocal_accept_at_10_min_is_refused_even_before_the_step_that_ends_the_decision`, `hmi_row_of_offsets_too_wide_is_cut_at_16_characters` |
 
 ## Configuration and log
 

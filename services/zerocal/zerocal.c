@@ -34,18 +34,30 @@ static const uint16_t k_zerocal_ceiling[ZEROCAL_CHANNELS] = {
 };
 
 /**
- * @brief True when a time is in the window that starts at since_ms and lasts window_ms.
- * @param now_ms     Time to check.
- * @param since_ms   Start of the window.
- * @param window_ms  Length of the window.
- * @return true when now_ms is at or after since_ms and before its end. A time before
- *         since_ms (difference of ZEROCAL_PAST_MS or more) is not in it, nor past it.
+ * @brief True when a time is stamped before the start of the run or of the decision.
+ * @param cal     Calibration.
+ * @param now_ms  Time to check.
+ * @return true when the unsigned difference is ZEROCAL_PAST_MS or more.
  */
-static bool is_past(uint32_t now_ms, uint32_t since_ms, uint32_t window_ms)
+static bool before_start(const zerocal_t *cal, uint32_t now_ms)
 {
-    uint32_t elapsed = now_ms - since_ms;
+    return (now_ms - cal->since_ms) >= ZEROCAL_PAST_MS;
+}
 
-    return (elapsed >= window_ms) && (elapsed < ZEROCAL_PAST_MS);
+/**
+ * @brief Time since the start of the run or of the decision; 0 for a time stamped before it.
+ * @param cal     Calibration.
+ * @param now_ms  Current time.
+ * @return The elapsed time, in milliseconds.
+ */
+static uint32_t elapsed_ms(const zerocal_t *cal, uint32_t now_ms)
+{
+    uint32_t elapsed = 0u;
+
+    if (!before_start(cal, now_ms)) {
+        elapsed = now_ms - cal->since_ms;
+    }
+    return elapsed;
 }
 
 /**
@@ -81,11 +93,11 @@ gg_status_t zerocal_start(zerocal_t *cal, const zerocal_zeros_t *old_zero, uint3
 
     if ((cal == NULL) || (old_zero == NULL)) {
         status = GG_ERR_NULL;
-    } else if (cal->phase != ZEROCAL_IDLE) {
-        status = GG_ERR_RANGE;   /* A second gesture never restarts the 72 h. */
-    } else if ((old_zero->raw[CONFIG_CH_MQ5] > k_zerocal_ceiling[CONFIG_CH_MQ5])
+    } else if ((cal->phase != ZEROCAL_IDLE) || (old_zero->raw[CONFIG_CH_MQ5] > k_zerocal_ceiling[CONFIG_CH_MQ5])
                || (old_zero->raw[CONFIG_CH_MQ2] > k_zerocal_ceiling[CONFIG_CH_MQ2])) {
-        status = GG_ERR_RANGE;   /* The configuration validates them: this is a caller error. */
+        /* A second gesture never restarts the 72 h; offsets above a ceiling are a
+         * caller error, since the configuration validates them. */
+        status = GG_ERR_RANGE;
     } else {
         uint8_t ch;
 
@@ -164,16 +176,16 @@ static void run_end(zerocal_t *cal, uint32_t now_ms, zerocal_result_t *result)
  */
 static void run_step(zerocal_t *cal, const zerocal_sample_t *sample, zerocal_result_t *result)
 {
-    uint8_t ch;
+    if (!before_start(cal, sample->now_ms)) {
+        uint8_t ch;
 
-    if ((sample->now_ms - cal->since_ms) < ZEROCAL_PAST_MS) {
         /* Not stamped before the start: it counts. */
         for (ch = 0u; ch < ZEROCAL_CHANNELS; ch++) {
             if (sample->usable[ch] && (sample->filtered_raw[ch] < cal->lowest.raw[ch])) {
                 cal->lowest.raw[ch] = sample->filtered_raw[ch];
             }
         }
-        if (is_past(sample->now_ms, cal->since_ms, ZEROCAL_RUN_MS)) {
+        if (elapsed_ms(cal, sample->now_ms) >= ZEROCAL_RUN_MS) {
             run_end(cal, sample->now_ms, result);
         }
     }
@@ -196,7 +208,7 @@ gg_status_t zerocal_step(zerocal_t *cal, const zerocal_sample_t *sample, zerocal
         if (cal->phase == ZEROCAL_RUNNING) {
             run_step(cal, sample, result);
         } else if (cal->phase == ZEROCAL_DECISION) {
-            if (is_past(sample->now_ms, cal->since_ms, ZEROCAL_DECISION_MS)) {
+            if (elapsed_ms(cal, sample->now_ms) >= ZEROCAL_DECISION_MS) {
                 cal->phase = ZEROCAL_IDLE;
                 result->event = ZEROCAL_EVENT_TIMEOUT;
             }
@@ -221,7 +233,7 @@ gg_status_t zerocal_accept(zerocal_t *cal, uint32_t now_ms, zerocal_zeros_t *new
         status = GG_ERR_NULL;
     } else if (cal->phase != ZEROCAL_DECISION) {
         status = GG_ERR_RANGE;
-    } else if (is_past(now_ms, cal->since_ms, ZEROCAL_DECISION_MS)) {
+    } else if (elapsed_ms(cal, now_ms) >= ZEROCAL_DECISION_MS) {
         status = GG_ERR_TIMEOUT;   /* Too late: the next step logs the timeout. */
     } else {
         *new_zero = cal->lowest;
@@ -238,7 +250,7 @@ gg_status_t zerocal_accept(zerocal_t *cal, uint32_t now_ms, zerocal_zeros_t *new
  */
 static uint8_t hours_left(const zerocal_t *cal, uint32_t now_ms)
 {
-    uint32_t elapsed = now_ms - cal->since_ms;
+    uint32_t elapsed = elapsed_ms(cal, now_ms);   /* A time before the start reads as 72 h left. */
     uint32_t hours = 0u;
 
     if (elapsed < ZEROCAL_RUN_MS) {

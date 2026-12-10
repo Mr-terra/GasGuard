@@ -215,7 +215,12 @@ static void test_cli_prints_a_zero_low_as_channel_and_lowest_value(void)
 /* @verifies REQ-LOG-004 REQ-CAL-003 */
 static void test_cli_prints_a_calibration_step_and_its_detail(void)
 {
-    log_event(7200u, EVENTLOG_CAL, (uint16_t)((EVENTLOG_CAL_CANCELLED << EVENTLOG_CAL_STEP_SHIFT) | (EVENTLOG_CAL_BY_CHANNEL + 1u)));
+    uint32_t arg = EVENTLOG_CAL_CANCELLED;
+
+    arg <<= EVENTLOG_CAL_STEP_SHIFT;
+    arg |= EVENTLOG_CAL_BY_CHANNEL;
+    arg += 1u;   /* The MQ-2: detail 9. */
+    log_event(7200u, EVENTLOG_CAL, (uint16_t)arg);
     TEST_ASSERT_EQUAL_INT(GG_OK, type_line("log"));
     drain();
     TEST_ASSERT_EQUAL_STRING("0 7200 CAL 2 9\r\nEND\r\n", capture);

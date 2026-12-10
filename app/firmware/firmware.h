@@ -8,6 +8,7 @@
  *
  * @req REQ-SAF-006 REQ-SAF-007 REQ-SAF-008 REQ-SAF-009 REQ-ALM-001 REQ-SAF-001
  * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008 REQ-HMI-009 REQ-HMI-010
+ * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005
  */
 #ifndef FIRMWARE_H
 // DEV-02: include guard, not an unused macro
@@ -29,6 +30,7 @@
 #include "services/diag/diag.h"
 #include "services/eventlog/eventlog.h"
 #include "services/filter/filter.h"
+#include "services/zerocal/zerocal.h"
 #include "services/zerowatch/zerowatch.h"
 
 /** @brief ADC channels of the two gas sensors (docs/02-architecture.md §2). */
@@ -155,6 +157,14 @@
 /** @brief Output steps in one second: 1000 ms / FIRMWARE_OUTPUT_PERIOD_MS. */
 #define FIRMWARE_OUTPUT_STEPS_PER_S 40u
 
+/**
+ * @brief Calibration log entries waiting to be written, one per sample (FMEA F47).
+ *
+ * The end of a refused run queues the most: two CAL_ZERO and the refusal. One
+ * more slot covers a cancel queued before they are all written.
+ */
+#define FIRMWARE_CAL_LOG_MAX 4u
+
 /** @brief Firmware state owned by the caller: one instance for the whole program. */
 typedef struct {
     detector_t det;                          /**< Alarm state machine. */
@@ -191,6 +201,13 @@ typedef struct {
     uint16_t filtered_raw[FIRMWARE_CHANNELS]; /**< Filtered raw value of each channel at its last in-range reading (REQ-FUN-007). */
     zerowatch_t zero_watch[FIRMWARE_CHANNELS]; /**< One zero offset watch per channel (REQ-FUN-007). */
     bool recal;                              /**< A ZERO_LOW was logged since boot: the display shows RECAL (REQ-HMI-011). */
+    hmi_combo_t combo;                       /**< Calibration gesture: button and touch held together (REQ-CAL-001). */
+    zerocal_t cal;                           /**< On-board zero calibration (REQ-CAL-002 .. REQ-CAL-005). */
+    bool cal_start_pending;                  /**< The gesture asked for a calibration, for the next sample (REQ-CAL-001). */
+    bool cal_accept_pending;                 /**< A long press during the decision asked to store the offsets, for the next sample (REQ-CAL-005). */
+    uint32_t cal_accept_ms;                  /**< Time of that long press: the 10 min are checked against it. */
+    eventlog_entry_t cal_log[FIRMWARE_CAL_LOG_MAX]; /**< Calibration entries waiting to be written, oldest first. */
+    uint8_t cal_log_count;                   /**< Entries in cal_log. */
     uint32_t start_ms;                       /**< Time of the start: the start counter is cleared 60 s after the warm-up (REQ-SAF-011). */
     bool start_count_cleared;                /**< The start counter was cleared during this run. */
 } firmware_t;
@@ -216,11 +233,15 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
  *
  * At the end of MAINTENANCE, the highest reading of each channel during it is
  * logged (PEAK), as the record of the periodic gas test.
+ * A calibration is started, cancelled, ended or stored here, and its log
+ * entries are written one per sample (REQ-CAL-001 .. REQ-CAL-005).
  *
  * @param fw      Firmware state. Must not be NULL.
  * @param now_ms  Current time.
- * @return GG_OK or GG_ERR_NULL. A channel that cannot be read is reported to the detector as a fault.
- * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001
+ * @return GG_OK or GG_ERR_NULL, or GG_ERR_RANGE if the calibration state is corrupted
+ *         (the cycle stops and the watchdog resets the board). A channel that cannot be
+ *         read is reported to the detector as a fault.
+ * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005
  */
 gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms);
 
@@ -228,15 +249,18 @@ gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms);
  * @brief Operator inputs: debounce the button and the touch sensor, act on their presses.
  *
  * A short press silences an alarm; a long press in ALARM_2 asks for the reset,
- * in NORMAL it starts the functional test; a touch of 3 s in NORMAL asks for
- * MAINTENANCE. The requests take effect at the next sample.
+ * in NORMAL it starts the functional test, or stores the offsets during the
+ * decision of a calibration; a touch of 3 s in NORMAL asks for MAINTENANCE.
+ * Button and touch held together for 5 s in NORMAL ask for a calibration, and
+ * while both are held neither long press acts. The requests take effect at the
+ * next sample.
  *
  * @param fw         Firmware state. Must not be NULL.
  * @param now_ms     Current time.
  * @param button_raw Raw level of the push button: true when the pin reads high, which is pressed (active high module).
  * @param touch_raw  Raw level of the touch sensor: true when touched.
  * @return GG_OK or GG_ERR_NULL.
- * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008
+ * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-008 REQ-CAL-001 REQ-CAL-005
  */
 gg_status_t firmware_inputs(firmware_t *fw, uint32_t now_ms, bool button_raw, bool touch_raw);
 
@@ -352,6 +376,18 @@ bool firmware_warmup_extended(const firmware_t *fw);
 // DEV-05: service/driver/app API, called by app/, main.c and tests; cppcheck sees one caller at this stage
 // cppcheck-suppress misra-c2012-8.7
 bool firmware_recal(const firmware_t *fw);
+
+/**
+ * @brief What the display shows of the calibration: phase, hours left, old and new offsets.
+ * @param fw      Firmware state. Must not be NULL.
+ * @param now_ms  Current time, for the hours left.
+ * @param view    Receives the view. Must not be NULL.
+ * @return GG_OK or GG_ERR_NULL.
+ * @req REQ-CAL-002 REQ-CAL-005
+ */
+// DEV-05: app API, called by main.c only (outside the lint scope) and the tests
+// cppcheck-suppress misra-c2012-8.7
+gg_status_t firmware_cal_view(const firmware_t *fw, uint32_t now_ms, zerocal_view_t *view);
 
 /**
  * @brief Whether the functional test is running (the display shows TEST).

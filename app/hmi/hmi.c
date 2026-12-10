@@ -12,10 +12,16 @@
  * buzzer pattern is a phase of the time modulo its period: the buzzer sounds
  * in the first part of each period. The functional test is a fixed sequence of
  * six one-second steps, after which the caller returns to NORMAL. The first row
- * of the LCD is a fixed text per state, replaced by `TEST` or `WARMUP +1 MIN`,
- * with `RECAL` added after `NORMAL` when a zero offset is out of date.
+ * of the LCD is a fixed text per state, replaced by `TEST` or `WARMUP +1 MIN`.
+ * Next to `NORMAL` it shows a running calibration (`CAL` and the hours left), the
+ * old and new offsets of its decision, or `RECAL` when a zero offset is out of
+ * date; the text is built into the 16 characters and never past them.
+ * The calibration gesture is both inputs held together for 5 s. From the moment
+ * both are held until both are released, the gesture keeps a lock that the
+ * firmware reads to stop the long press of each input from acting.
  *
  * @req REQ-HMI-001 REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-011
+ * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-005
  */
 #include <stddef.h>
 #include <stdbool.h>
@@ -26,6 +32,9 @@
 
 /** @brief Digits of the integer part of a concentration (up to 5 for an int16). */
 #define HMI_LEL_DIGITS 5u
+
+/** @brief Base of the decimal numbers written on the LCD. */
+#define HMI_DECIMAL_BASE 10u
 
 /** @brief ASCII codes used by the formatter. */
 #define HMI_ASCII_ZERO 48u
@@ -155,6 +164,110 @@ gg_status_t hmi_press_step(hmi_press_t *press, bool pressed, uint32_t now_ms, hm
     return status;
 }
 
+/**
+ * @brief Reset the gesture tracking.
+ * @req REQ-CAL-001
+ */
+gg_status_t hmi_combo_init(hmi_combo_t *combo)
+{
+    gg_status_t status = GG_OK;
+
+    if (combo == NULL) {
+        status = GG_ERR_NULL;
+    } else {
+        combo->button = false;
+        combo->touch = false;
+        combo->paired = false;
+        combo->locked = false;
+        combo->sent = false;
+        combo->button_ms = 0u;
+        combo->touch_ms = 0u;
+        combo->since_ms = 0u;
+    }
+    return status;
+}
+
+/**
+ * @brief Note the start of each press and whether both inputs make a pair (REQ-CAL-001).
+ * @param combo   Tracker.
+ * @param button  Button level.
+ * @param touch   Touch level.
+ * @param now_ms  Current time.
+ * @req REQ-CAL-001
+ */
+static void combo_pair(hmi_combo_t *combo, bool button, bool touch, uint32_t now_ms)
+{
+    bool both = button && touch;
+
+    if (button && !combo->button) {
+        combo->button_ms = now_ms;
+    }
+    if (touch && !combo->touch) {
+        combo->touch_ms = now_ms;
+    }
+    if (both && !(combo->button && combo->touch)) {
+        /* Both held from this step: one of them was pressed now, so one of the two
+         * times below is 0 and their sum is the gap between the presses. */
+        uint32_t gap = (now_ms - combo->button_ms) + (now_ms - combo->touch_ms);
+
+        combo->paired = gap < HMI_CAL_PAIR_MS;
+        combo->since_ms = now_ms;
+        combo->sent = false;
+    } else if (!both) {
+        combo->paired = false;
+    } else {
+        /* Still both held: the pair stays as it is. */
+    }
+    combo->button = button;
+    combo->touch = touch;
+}
+
+/**
+ * @brief Update the pair and the lock from the two levels; true on the step that completes the gesture.
+ * @param combo   Tracker.
+ * @param button  Button level.
+ * @param touch   Touch level.
+ * @param now_ms  Current time.
+ * @return true once per pair, when both have been held HMI_CAL_GESTURE_MS.
+ * @req REQ-CAL-001
+ */
+static bool combo_track(hmi_combo_t *combo, bool button, bool touch, uint32_t now_ms)
+{
+    bool gesture = false;
+
+    combo_pair(combo, button, touch, now_ms);
+    if (combo->paired) {
+        combo->locked = true;
+        if (!combo->sent && ((now_ms - combo->since_ms) >= HMI_CAL_GESTURE_MS)) {
+            combo->sent = true;
+            gesture = true;
+        }
+    } else if (!button && !touch) {
+        combo->locked = false;   /* Only when both are released. */
+    } else {
+        /* One held, or both without a pair: the lock stays as it is. */
+    }
+    return gesture;
+}
+
+/**
+ * @brief Feed the levels of both inputs.
+ * @req REQ-CAL-001
+ */
+gg_status_t hmi_combo_step(hmi_combo_t *combo, bool button, bool touch, uint32_t now_ms, bool *out_gesture,
+                           bool *out_locked)
+{
+    gg_status_t status = GG_OK;
+
+    if ((combo == NULL) || (out_gesture == NULL) || (out_locked == NULL)) {
+        status = GG_ERR_NULL;
+    } else {
+        *out_gesture = combo_track(combo, button, touch, now_ms);
+        *out_locked = combo->locked;
+    }
+    return status;
+}
+
 gg_status_t hmi_silence_init(hmi_silence_t *silence)
 {
     gg_status_t status = GG_OK;
@@ -259,7 +372,7 @@ static void format_lel_digits(uint16_t value, char *out)
 {
     /* Unit written after the number, with its zero terminator. */
     static const char lel_unit[] = " %LEL";
-    uint16_t whole = value / 10u;
+    uint16_t whole = value / HMI_DECIMAL_BASE;
     uint8_t tenth = 0u;
     uint8_t digits[HMI_LEL_DIGITS];
     uint8_t n = 0u;
@@ -268,9 +381,9 @@ static void format_lel_digits(uint16_t value, char *out)
 
     /* Integer digits come out least significant first; write them back to front. */
     do {
-        digits[n] = (uint8_t)(HMI_ASCII_ZERO + (uint8_t)(whole % 10u));
+        digits[n] = (uint8_t)(HMI_ASCII_ZERO + (uint8_t)(whole % HMI_DECIMAL_BASE));
         n++;
-        whole = whole / 10u;
+        whole = whole / HMI_DECIMAL_BASE;
     } while ((whole > 0u) && (n < HMI_LEL_DIGITS));
     while (n > 0u) {
         n--;
@@ -279,7 +392,7 @@ static void format_lel_digits(uint16_t value, char *out)
     }
     out[pos] = (char)HMI_ASCII_POINT;
     pos++;
-    tenth = (uint8_t)(HMI_ASCII_ZERO + (uint8_t)(value % 10u));
+    tenth = (uint8_t)(HMI_ASCII_ZERO + (uint8_t)(value % HMI_DECIMAL_BASE));
     out[pos] = (char)tenth;
     pos++;
     for (i = 0u; i < (uint8_t)sizeof(lel_unit); i++) {
@@ -340,34 +453,115 @@ static const char *state_text(detector_state_t state)
     return text;
 }
 
-/**
- * @brief Copy a zero-terminated text, then append another one (may be empty).
- * @param out    Receives the text; HMI_ROW_TEXT_MAX bytes.
- * @param first  First part.
- * @param second Second part, or "".
- */
-static void row_copy(char *out, const char *first, const char *second)
-{
-    uint8_t len = 0u;
-    uint8_t i = 0u;
+/** @brief First-row text being built: at most 16 characters, then the terminator. */
+typedef struct {
+    char *text;   /**< Buffer of HMI_ROW_TEXT_MAX bytes. */
+    uint8_t len;  /**< Characters written so far. */
+} hmi_row_out_t;
 
-    while ((first[i] != '\0') && (len < (HMI_ROW_TEXT_MAX - 1u))) {
-        out[len] = first[i];
-        len++;
-        i++;
+/** @brief Digits of a raw offset or a number of hours (up to 5 for a uint16). */
+#define HMI_ROW_DIGITS 5u
+
+/**
+ * @brief Append one character; a character past the 16 is dropped.
+ * @param row  Text being built.
+ * @param c    Character.
+ * @req REQ-HMI-001
+ */
+static void row_char(hmi_row_out_t *row, char c)
+{
+    if (row->len < (HMI_ROW_TEXT_MAX - 1u)) {
+        row->text[row->len] = c;
+        row->len++;
     }
-    i = 0u;
-    while ((second[i] != '\0') && (len < (HMI_ROW_TEXT_MAX - 1u))) {
-        out[len] = second[i];
-        len++;
-        i++;
-    }
-    out[len] = '\0';
 }
 
 /**
- * @brief Text of the first row: the test, the warm-up extension, or the state.
- * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006
+ * @brief Append a zero-terminated text, cut at the 16 characters.
+ * @param row   Text being built.
+ * @param text  Text to append.
+ * @req REQ-HMI-001
+ */
+static void row_add(hmi_row_out_t *row, const char *text)
+{
+    uint8_t i = 0u;
+
+    while ((text[i] != '\0') && (row->len < (HMI_ROW_TEXT_MAX - 1u))) {
+        row->text[row->len] = text[i];
+        row->len++;
+        i++;
+    }
+}
+
+/**
+ * @brief Append a number in decimal, cut at the 16 characters.
+ * @param row    Text being built.
+ * @param value  Number.
+ * @req REQ-CAL-005
+ */
+static void row_number(hmi_row_out_t *row, uint16_t value)
+{
+    uint8_t digits[HMI_ROW_DIGITS];
+    uint8_t n = 0u;
+    uint16_t rest = value;
+
+    /* Least significant digit first; written back to front. */
+    do {
+        digits[n] = (uint8_t)(HMI_ASCII_ZERO + (uint8_t)(rest % HMI_DECIMAL_BASE));
+        n++;
+        rest = rest / HMI_DECIMAL_BASE;
+    } while ((rest > 0u) && (n < HMI_ROW_DIGITS));
+    while (n > 0u) {
+        n--;
+        row_char(row, (char)digits[n]);
+    }
+}
+
+/**
+ * @brief Append the calibration text: `NORMAL CAL <h>H` while it runs,
+ *        `Z <old>><new> <old>><new>` (MQ-5, then MQ-2) during the decision.
+ * @param row  Text being built.
+ * @param cal  Calibration view, RUNNING or DECISION.
+ * @req REQ-CAL-002 REQ-CAL-005
+ */
+static void row_calibration(hmi_row_out_t *row, const zerocal_view_t *cal)
+{
+    if (cal->phase == ZEROCAL_RUNNING) {
+        row_add(row, "NORMAL CAL ");
+        row_number(row, cal->hours_left);
+        row_add(row, "H");
+    } else {
+        row_add(row, "Z ");
+        row_number(row, cal->old_zero.raw[CONFIG_CH_MQ5]);
+        row_add(row, ">");
+        row_number(row, cal->new_zero.raw[CONFIG_CH_MQ5]);
+        row_add(row, " ");
+        row_number(row, cal->old_zero.raw[CONFIG_CH_MQ2]);
+        row_add(row, ">");
+        row_number(row, cal->new_zero.raw[CONFIG_CH_MQ2]);
+    }
+}
+
+/**
+ * @brief Text of the first row in NORMAL: the calibration, `RECAL`, or the state alone.
+ * @param row  Inputs, state NORMAL.
+ * @param out  Text being built.
+ * @req REQ-HMI-011 REQ-CAL-002 REQ-CAL-005
+ */
+static void row_normal(const hmi_row_t *row, hmi_row_out_t *out)
+{
+    if ((row->cal.phase == ZEROCAL_RUNNING) || (row->cal.phase == ZEROCAL_DECISION)) {
+        row_calibration(out, &row->cal);
+    } else if (row->recal) {
+        row_add(out, "NORMAL RECAL");
+    } else {
+        row_add(out, "NORMAL");
+    }
+}
+
+/**
+ * @brief Text of the first row: the test, the warm-up extension, the calibration, or the state.
+ * @req REQ-HMI-001 REQ-HMI-011 REQ-ALM-007 REQ-HMI-006 REQ-CAL-002 REQ-CAL-005
  */
 gg_status_t hmi_row_text(const hmi_row_t *row, char *out, uint8_t size)
 {
@@ -377,14 +571,21 @@ gg_status_t hmi_row_text(const hmi_row_t *row, char *out, uint8_t size)
         status = GG_ERR_NULL;
     } else if (size < HMI_ROW_TEXT_MAX) {
         status = GG_ERR_RANGE;
-    } else if (row->test) {
-        row_copy(out, "TEST", "");
-    } else if (row->extended) {
-        row_copy(out, "WARMUP +1 MIN", "");
-    } else if (row->recal && (row->state == DET_STATE_NORMAL)) {
-        row_copy(out, "NORMAL", " RECAL");
     } else {
-        row_copy(out, state_text(row->state), "");
+        hmi_row_out_t text;
+
+        text.text = out;
+        text.len = 0u;
+        if (row->test) {
+            row_add(&text, "TEST");
+        } else if (row->extended) {
+            row_add(&text, "WARMUP +1 MIN");
+        } else if (row->state == DET_STATE_NORMAL) {
+            row_normal(row, &text);
+        } else {
+            row_add(&text, state_text(row->state));
+        }
+        out[text.len] = '\0';
     }
     return status;
 }

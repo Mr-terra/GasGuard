@@ -3026,6 +3026,7 @@ static void test_firmware_both_inputs_held_5_s_in_normal_start_a_calibration(voi
     cal_reach_normal(cal_base(CONFIG_ZERO_MQ5_DEFAULT), cal_base(CONFIG_ZERO_MQ2_DEFAULT));
     cal_gesture(cal_base(CONFIG_ZERO_MQ5_DEFAULT), cal_base(CONFIG_ZERO_MQ2_DEFAULT));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_START, 0u)));
+    TEST_ASSERT_UINT32_WITHIN(1u, now_test / FIRMWARE_MS_PER_S, uptime_of(EVENTLOG_CAL));   /* Stamped at the gesture. */
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_cal_view(&fw, now_test, &view));
     TEST_ASSERT_EQUAL_INT(ZEROCAL_RUNNING, view.phase);
     TEST_ASSERT_EQUAL_UINT8(ZEROCAL_RUN_HOURS, view.hours_left);
@@ -3103,6 +3104,24 @@ static void test_firmware_stuck_button_leaves_maintenance_to_the_touch(void)
     TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, cal_phase());
 }
 
+/* @verifies REQ-CAL-002 REQ-SAF-007 */
+static void test_firmware_corrupted_calibration_is_an_internal_fault_not_a_reset(void)
+{
+    uint16_t mq5 = cal_base(CONFIG_ZERO_MQ5_DEFAULT);
+    uint16_t mq2 = cal_base(CONFIG_ZERO_MQ2_DEFAULT);
+
+    cal_reach_normal(mq5, mq2);
+    cal_gesture(mq5, mq2);
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_RUNNING, cal_phase());
+    (void)memset(&fw.cal.phase, 0x5A, sizeof(fw.cal.phase));   /* A phase no code can write. */
+    cal_samples(mq5, mq2, 3u, true);                /* The sample goes on: no watchdog reset. */
+    TEST_ASSERT_EQUAL_INT(ZEROCAL_IDLE, cal_phase());
+    /* Dropped at once, not cancelled later by the FAULT it causes. */
+    TEST_ASSERT_EQUAL_UINT8(0u, count_entries(EVENTLOG_CAL, cal_arg(EVENTLOG_CAL_CANCELLED, (uint16_t)DET_STATE_FAULT)));
+    TEST_ASSERT_EQUAL_INT(DET_STATE_FAULT, firmware_state(&fw));
+    TEST_ASSERT_EQUAL_INT(DET_FAULT_INTERNAL, fault_code_now());
+}
+
 /* @verifies REQ-CAL-001 */
 static void test_firmware_gesture_outside_normal_starts_nothing(void)
 {
@@ -3148,6 +3167,7 @@ static void test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets(void
     cal_run_to_the_end(mq5, mq2);
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL_ZERO, cal_zero_arg(CONFIG_CH_MQ5, new_mq5)));
     TEST_ASSERT_EQUAL_UINT8(1u, count_entries(EVENTLOG_CAL_ZERO, cal_zero_arg(CONFIG_CH_MQ2, new_mq2)));
+    TEST_ASSERT_EQUAL_UINT8(2u, count_entries(EVENTLOG_CAL_ZERO, ANY_ARG));   /* One per channel, no more. */
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_cal_view(&fw, now_test, &view));
     TEST_ASSERT_EQUAL_INT(ZEROCAL_DECISION, view.phase);
     TEST_ASSERT_EQUAL_UINT16(new_mq5, view.new_zero.raw[CONFIG_CH_MQ5]);
@@ -3170,6 +3190,14 @@ static void test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets(void
     TEST_ASSERT_EQUAL_INT(GG_OK, firmware_config(&fw, &out));
     TEST_ASSERT_EQUAL_UINT16(new_mq5, out.zero_mq5);
     TEST_ASSERT_EQUAL_UINT16(new_mq2, out.zero_mq2);
+    TEST_ASSERT_EQUAL_UINT8(CONFIG_SRC_COPY_A, out.source);   /* Was the defaults before the store. */
+    /* The MQ-2 reads with its new offset too. */
+    set_raw_each(new_mq5, (uint16_t)(new_mq2 + 50u));
+    fw_ticks(FILTER_SETTLE_TICKS, false, false);
+    expected = 50u;
+    expected *= FIRMWARE_GAIN_Q8_MQ2;
+    expected /= (uint32_t)CALIB_GAIN_ONE;
+    TEST_ASSERT_EQUAL_INT((gg_conc_t)expected, firmware_concentration(&fw));
     set_raw_each((uint16_t)(new_mq5 + 50u), new_mq2);
     fw_ticks(FILTER_SETTLE_TICKS, false, false);
     expected = 50u;
@@ -3567,6 +3595,7 @@ int main(void)
     RUN_TEST(test_firmware_button_alone_or_touch_alone_never_starts_a_calibration);
     RUN_TEST(test_firmware_both_inputs_held_start_neither_the_test_nor_maintenance);
     RUN_TEST(test_firmware_stuck_button_leaves_maintenance_to_the_touch);
+    RUN_TEST(test_firmware_corrupted_calibration_is_an_internal_fault_not_a_reset);
     RUN_TEST(test_firmware_gesture_outside_normal_starts_nothing);
     RUN_TEST(test_firmware_clean_72_h_and_a_long_press_store_the_new_offsets);
     RUN_TEST(test_firmware_no_long_press_in_10_min_logs_the_timeout_and_keeps_the_offsets);

@@ -75,6 +75,7 @@ process is the point:
 | Interface | Maintenance mode from NORMAL by a 3 s touch (refused while the gas is at or above 8.0 %LEL, the ALARM_1 clear level), relay held, alarms not output, automatic exit after 10 minutes (REQ-HMI-008..010, FMEA F36) |
 | Interface | Gas test record: at the end of MAINTENANCE, the highest reading of each sensor is logged as `PEAK <channel> <peak in 0.1 %LEL>` (REQ-LOG-001) |
 | Diagnostics | Zero offset out of date: a filtered value more than 5 LSB under its zero for 1 h, outside the warm-up, logs `ZERO_LOW <channel> <lowest raw>` once per channel per boot, and the LCD shows `NORMAL RECAL` (hidden in the alarms and in FAULT); nothing in the detection changes (REQ-FUN-007, REQ-HMI-011, `services/zerowatch`) |
+| Calibration | Zero calibration on the board: button and touch held together 5 s in NORMAL start a 72 h run that keeps the lowest filtered value of each channel while detection goes on; line 1 shows `NORMAL CAL 72H` and the hours left. An alarm, MAINTENANCE, a FAULT (except the stuck-only one) or an open, shorted or unread channel cancels it. A new offset above its ceiling (MQ-5 160, MQ-2 80) or more than 30 raw from the stored one is refused. At the end the LCD shows `Z old>new` for 10 min, and a long press stores the new offsets in the configuration and clears `RECAL`. Every step is logged (`CAL`, `CAL_ZERO`) (REQ-CAL-001..005, `services/zerocal`, FMEA F54 to F58) |
 | Interface | UART command line: `log` dumps the event log, one line per poll for the 64-byte transmit buffer (REQ-LOG-004); `status` prints the state, the concentration and the raw inputs in one line (REQ-LOG-005); `cfg` prints the configuration in use and its source, read only (REQ-LOG-006) |
 | Simulation | Potentiometer replaces the MQ-5 channel for bench tests (`GG_SIM_POT` build) |
 
@@ -172,12 +173,38 @@ out of date (`ZERO_LOW` in the log): the clean-air reading of a sensor stayed
 more than 0.5 %LEL under its zero for an hour, so a leak would read low by that
 gap. It changes neither the backlight nor the buzzer, is not shown in an alarm
 or in FAULT, and is not stored: after a restart it comes back after the same
-hour. A calibration clears it (Day 6, planned).
+hour. A stored calibration clears it.
+
+`NORMAL CAL 72H` means a zero calibration is running, with the hours left
+rounded up; `Z 111>108 35>33` is its decision, the old and new offsets of the
+MQ-5 then the MQ-2. See "Zero calibration" below.
 
 A short press (under 1 s) silences ALARM_1. ALARM_2 can be silenced for 60 s in
 total per alarm, from the first press: pressing again does not extend it. A long press (3 s or more) requests the ALARM_2 reset. In NORMAL, a
 long press runs the functional test: buzzer, every backlight colour, relay
 toggle.
+
+### Zero calibration
+
+1. In NORMAL, in clean air, press the push button and the touch sensor
+   together (less than 1 s apart) and hold both for 5 s. Line 1 shows `NORMAL CAL 72H`; the log gets `CAL 0 0`. While both
+   are held, neither the functional test nor MAINTENANCE starts.
+2. Leave the detector for 72 h. Detection keeps working with the stored
+   offsets. The run is cancelled, offsets kept, by ALARM_1, ALARM_2,
+   MAINTENANCE, a latched FAULT or an open, shorted or unread channel
+   (`CAL 2 <reason>`: 2 ALARM_1, 3 ALARM_2, 4 FAULT, 5 MAINTENANCE, 8 MQ-5
+   channel, 9 MQ-2 channel). A reset ends it without a log entry.
+3. At the end, the log gets `CAL_ZERO 0 <MQ-5 value>` and `CAL_ZERO 1 <MQ-2
+   value>`. If a value is above its ceiling or more than 30 raw from the
+   stored offset, the run is refused (`CAL 3 <channel>`). Otherwise line 1
+   shows `Z old>new` for 10 minutes.
+4. A long press (3 s) in that time stores the offsets (`CAL 1 0`; `CAL 5 0` if
+   the EEPROM write fails) and does not run the functional test. Without it,
+   nothing is stored (`CAL 4 0`). `cfg` shows the offsets in use.
+
+The log prints both as two numbers: for `CAL`, the step (0 START, 1 STORED,
+2 CANCELLED, 3 REFUSED, 4 TIMEOUT, 5 STORE_FAILED) and its detail; for
+`CAL_ZERO`, the channel and the offset in raw LSB (4095: no usable sample).
 
 ### Status command
 
@@ -505,8 +532,10 @@ Accepted deviations from the coding standard are listed in
 - Mutation testing with Mull on twelve modules, every survivor triaged.
 - `cfg` command: the configuration in use, with the zero offsets since Day 6, and its source, read only (REQ-LOG-006).
 
-**Day 6 (planned)**: zero offsets calibrated on the board itself, stored in the
-configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN.md)).
+**Day 6 (done in the code, bench run pending)**: zero offsets stored in the
+configuration (ADR-11), a `RECAL` warning when they are out of date
+(REQ-FUN-007), and the 72 h zero calibration on the board (REQ-CAL-001..005)
+([`PLAN.md`](PLAN.md)).
 
 **Version 2 (planned)**
 
@@ -585,6 +614,12 @@ configuration, and a `RECAL` warning when they are out of date ([`PLAN.md`](PLAN
   version 2.
 - **The configuration cannot be changed in the field.** `cfg` only shows it
   (REQ-LOG-006); no command writes it, so a new threshold needs a new image.
+  Only the zero calibration writes the offsets.
+- **A calibration takes 72 h and lives in RAM**: a reset or a power cut ends
+  it, and the gesture must be repeated.
+- **A calibration decision during a stuck-only FAULT is lost**: line 1 shows
+  FAULT and the long press does nothing there, so the 10 minutes run out
+  (`CAL 4 0`) and the offsets stay as they were (FMEA F57).
 
 ## How this project was built
 

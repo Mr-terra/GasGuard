@@ -138,6 +138,55 @@ The detector itself starts in WARMUP.
 The state machine is a single `switch` on an `enum`, with one function per
 transition guard. Each transition writes one event-log entry.
 
+### 3.1 Zero calibration (REQ-CAL-001..005, Day 6)
+
+The calibration is not a detector state: it runs beside NORMAL in
+`services/zerocal`, and detection, alarms and relay keep working with the
+stored offsets the whole time (REQ-CAL-002). `app/firmware` drives it once per
+sample, after the fault report.
+
+```
+ IDLE ──button + touch held 5 s in NORMAL──► RUNNING (72 h)   log CAL 0 0
+   ▲                                           │ keeps the lowest filtered raw
+   │                                           │ value of each usable channel
+   │◄── cancel: ALARM_1, ALARM_2, MAINTENANCE, FAULT not stuck-only,
+   │    channel open / shorted / unread        log CAL 2 <reason>
+   │                                           │ 72 h
+   │◄── refused: new offset > ceiling, │new − old│ > 30 raw, or a channel
+   │    without a usable sample        log CAL_ZERO ×2, CAL 3 <channel>
+   │                                           ▼
+   │                                        DECISION (10 min)  log CAL_ZERO ×2
+   │◄── long press in NORMAL: config_store ──► log CAL 1 0 (or CAL 5 0 on a failed write)
+   └─── no long press in 10 min ───────────► log CAL 4 0
+```
+
+- **Gesture lock** (`hmi_combo_step`): the two presses must start less than
+  1 s apart, so an input stuck held starts nothing and locks nothing (F26).
+  While the button and the touch are held together, the long press of each does nothing in NORMAL (no functional test,
+  no MAINTENANCE) until both are released. The ALARM_2 reset still works.
+- **Accept**: during the decision a long press in NORMAL stores the offsets and
+  does not start the functional test. On success the RAM configuration, the
+  calibration of each channel and the zero watch (REQ-FUN-007) are reset to the
+  new offsets and `RECAL` clears; on a failed write the old offsets stay.
+- **Cancel reasons** (`CAL 2 <detail>`): the detector state (2 ALARM_1,
+  3 ALARM_2, 4 FAULT, 5 MAINTENANCE), or 8 + channel (8 MQ-5, 9 MQ-2) for a
+  channel out for an open circuit, a short circuit or a read error. A channel
+  out only because it is stuck and the stuck-only FAULT do not cancel (ADR-9).
+  A reset ends the run without a log entry (the run is in RAM only).
+- **Log entries**: `CAL` (code 12) packs the step in the top 4 bits and the
+  detail in the low 12 (0 START, 1 STORED, 2 CANCELLED, 3 REFUSED, 4 TIMEOUT,
+  5 STORE_FAILED); `CAL_ZERO` (code 13) packs the channel and the measured
+  offset (4095: no usable sample in the 72 h, so refused). They wait in a 4-entry queue and are written one per sample, never in
+  a sample that wrote a `PEAK` (F47, F58).
+- **Display** (line 1, NORMAL only): `NORMAL CAL 72H` with the hours left,
+  rounded up; during the decision `Z 111>108 35>33` (old>new, MQ-5 then MQ-2,
+  cut at 16 characters). The functional test and the warm-up extension take
+  priority; `RECAL` shows only when no calibration is active.
+- **Known limitation** (F57): if the 72 h end during a stuck-only FAULT, the
+  decision is neither shown nor acceptable, and it times out. A long press made
+  in NORMAL is carried out at the next sample, even if a stuck-only FAULT came
+  in between. A corrupted calibration state latches FAULT code 2 (internal).
+
 ## 4. Scheduling
 
 Cooperative, time-triggered loop driven by a 1 ms Timer0/Timer2 tick:

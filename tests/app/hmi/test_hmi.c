@@ -860,6 +860,12 @@ static void test_hmi_combo_presses_999_ms_apart_pair_and_1000_ms_apart_do_not(vo
     TEST_ASSERT_TRUE(locked);
     TEST_ASSERT_FALSE(combo_at(true, true, 5998u, &locked));
     TEST_ASSERT_TRUE(combo_at(true, true, 5999u, &locked));
+    /* Touch first at 0, button at 500 ms: a pair too, whichever comes first. */
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_FALSE(combo_at(false, true, 0u, &locked));
+    TEST_ASSERT_FALSE(combo_at(true, true, 500u, &locked));
+    TEST_ASSERT_TRUE(locked);
+    TEST_ASSERT_TRUE(combo_at(true, true, 5500u, &locked));
     /* Touch first at 0, button at 1000 ms: no pair, no lock, no gesture. */
     TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
     TEST_ASSERT_FALSE(combo_at(false, true, 0u, &locked));

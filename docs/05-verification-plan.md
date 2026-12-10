@@ -32,6 +32,10 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 - SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 in
   `tests/scenarios/test_scenarios_day4.c` (SC-16 with the real scheduler). SC-15 (bandgap) is
   unit-tested in `tests/services/diag/test_diag.c`.
+- SC-17 (Day 6, zero calibration) is tested in `tests/app/firmware/test_firmware.c`
+  with samples every 60 s, so the 72 h run fits in a host test; the run logic
+  alone is unit-tested in `tests/services/zerocal/test_zerocal.c`, and the
+  gesture and the display in `tests/app/hmi/test_hmi.c`.
 
 
 | ID | Scenario | Expected |
@@ -53,6 +57,7 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 | SC-14 | Maintenance for 11 min | Auto-exit at 10 min |
 | SC-15 | Bandgap out of range | FAULT |
 | SC-16 | 3 consecutive task overruns | FAULT |
+| SC-17 | Button + touch held 5 s in NORMAL, 72 h of clean air, long press in the 10 min decision | `CAL 0 0`, `NORMAL CAL 72H` counting down, `Z old>new`, offsets stored (`CAL_ZERO` ×2, `CAL 1 0`), no functional test; an alarm, MAINTENANCE, a FAULT or an open channel during the run cancels it (`CAL 2 <reason>`); a change of more than 30 raw is refused (`CAL 3 <channel>`); no long press gives `CAL 4 0` |
 
 ## 4. Hardware test procedure (L4) — summary
 
@@ -67,6 +72,12 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
    in a ventilated room, far from any flame → ALARM_1/2.
 7. Optional, if a logic analyser is added to the bench: capture the I2C frames to the LCD; screenshot in `docs/img/`.
 8. Dump the log (`log` command) and attach it to the test report.
+9. Zero calibration (REQ-CAL-001..005): in NORMAL, hold the push button and the
+   touch sensor together for 5 s → `NORMAL CAL 72H`, `CAL 0 0` in the log. A
+   short test: hold the touch 3 s (MAINTENANCE) → `CAL 2 5`. The full test
+   leaves the detector 72 h in clean air, then a long press while
+   `Z old>new` is shown → `CAL_ZERO` ×2 and `CAL 1 0`, and `cfg` shows the new
+   offsets.
 
 Results are recorded in `docs/test-report.md` (date, firmware hash, pass/fail per step).
 
