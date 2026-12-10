@@ -606,6 +606,8 @@ static const char *row_of(detector_state_t state, bool test, bool extended, bool
     row.test = test;
     row.extended = extended;
     row.recal = recal;
+    row.cal.phase = ZEROCAL_IDLE;
+    row.cal.hours_left = 0u;
     TEST_ASSERT_EQUAL_INT(GG_OK, hmi_row_text(&row, text, HMI_ROW_TEXT_MAX));
     return text;
 }
@@ -674,6 +676,204 @@ static void test_hmi_row_rejects_null_and_a_short_buffer(void)
     TEST_ASSERT_EQUAL_STRING("NORMAL RECAL", text);
 }
 
+/* --- Calibration on the first row (REQ-CAL-002, REQ-CAL-005) --- */
+
+/**
+ * @brief Text of the first row during a calibration; the call must succeed.
+ * @param state  Detector state.
+ * @param test   The functional test is running.
+ * @param phase  Phase of the calibration.
+ * @param hours  Hours left (RUNNING).
+ * @param zeros  Old MQ-5, new MQ-5, old MQ-2, new MQ-2.
+ */
+static const char *row_cal(detector_state_t state, bool test, zerocal_phase_t phase, uint8_t hours,
+                           const uint16_t zeros[4])
+{
+    static char text[HMI_ROW_TEXT_MAX];
+    hmi_row_t row;
+
+    row.state = state;
+    row.test = test;
+    row.extended = false;
+    row.recal = true;   /* The calibration text wins over RECAL. */
+    row.cal.phase = phase;
+    row.cal.hours_left = hours;
+    row.cal.old_zero.raw[CONFIG_CH_MQ5] = zeros[0];
+    row.cal.new_zero.raw[CONFIG_CH_MQ5] = zeros[1];
+    row.cal.old_zero.raw[CONFIG_CH_MQ2] = zeros[2];
+    row.cal.new_zero.raw[CONFIG_CH_MQ2] = zeros[3];
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_row_text(&row, text, HMI_ROW_TEXT_MAX));
+    return text;
+}
+
+/* @verifies REQ-CAL-002 */
+static void test_hmi_row_shows_cal_and_the_hours_left_next_to_normal(void)
+{
+    static const uint16_t zeros[4] = { 111u, 108u, 35u, 33u };
+
+    TEST_ASSERT_EQUAL_STRING("NORMAL CAL 72H", row_cal(DET_STATE_NORMAL, false, ZEROCAL_RUNNING, 72u, zeros));
+    TEST_ASSERT_EQUAL_STRING("NORMAL CAL 9H", row_cal(DET_STATE_NORMAL, false, ZEROCAL_RUNNING, 9u, zeros));
+    TEST_ASSERT_EQUAL_STRING("NORMAL CAL 1H", row_cal(DET_STATE_NORMAL, false, ZEROCAL_RUNNING, 1u, zeros));
+    TEST_ASSERT_EQUAL_STRING("NORMAL CAL 0H", row_cal(DET_STATE_NORMAL, false, ZEROCAL_RUNNING, 0u, zeros));
+}
+
+/* @verifies REQ-CAL-005 */
+static void test_hmi_row_shows_the_old_and_new_offsets_during_the_decision(void)
+{
+    static const uint16_t zeros[4] = { 111u, 108u, 35u, 33u };
+    static const uint16_t widest[4] = { 160u, 160u, 80u, 80u };
+    static const uint16_t small[4] = { 9u, 0u, 5u, 1u };
+
+    TEST_ASSERT_EQUAL_STRING("Z 111>108 35>33", row_cal(DET_STATE_NORMAL, false, ZEROCAL_DECISION, 0u, zeros));
+    TEST_ASSERT_EQUAL_STRING("Z 160>160 80>80", row_cal(DET_STATE_NORMAL, false, ZEROCAL_DECISION, 0u, widest));
+    TEST_ASSERT_EQUAL_STRING("Z 9>0 5>1", row_cal(DET_STATE_NORMAL, false, ZEROCAL_DECISION, 0u, small));
+}
+
+/* @verifies REQ-CAL-005 REQ-HMI-001 */
+static void test_hmi_row_of_offsets_too_wide_is_cut_at_16_characters(void)
+{
+    static const uint16_t widest[4] = { 1023u, 1023u, 1023u, 1023u };
+
+    TEST_ASSERT_EQUAL_STRING("Z 1023>1023 1023", row_cal(DET_STATE_NORMAL, false, ZEROCAL_DECISION, 0u, widest));
+}
+
+/* @verifies REQ-CAL-002 REQ-HMI-011 */
+static void test_hmi_row_hides_the_calibration_outside_normal_and_during_the_test(void)
+{
+    static const uint16_t zeros[4] = { 111u, 108u, 35u, 33u };
+
+    /* A stuck-only FAULT does not cancel the calibration, but FAULT is what the operator reads. */
+    TEST_ASSERT_EQUAL_STRING("FAULT", row_cal(DET_STATE_FAULT, false, ZEROCAL_RUNNING, 40u, zeros));
+    TEST_ASSERT_EQUAL_STRING("FAULT", row_cal(DET_STATE_FAULT, false, ZEROCAL_DECISION, 0u, zeros));
+    TEST_ASSERT_EQUAL_STRING("ALARM 1", row_cal(DET_STATE_ALARM_1, false, ZEROCAL_RUNNING, 40u, zeros));
+    TEST_ASSERT_EQUAL_STRING("MAINT", row_cal(DET_STATE_MAINTENANCE, false, ZEROCAL_DECISION, 0u, zeros));
+    TEST_ASSERT_EQUAL_STRING("TEST", row_cal(DET_STATE_NORMAL, true, ZEROCAL_RUNNING, 40u, zeros));
+    TEST_ASSERT_EQUAL_STRING("TEST", row_cal(DET_STATE_NORMAL, true, ZEROCAL_DECISION, 0u, zeros));
+    /* No calibration: RECAL again. */
+    TEST_ASSERT_EQUAL_STRING("NORMAL RECAL", row_cal(DET_STATE_NORMAL, false, ZEROCAL_IDLE, 0u, zeros));
+}
+
+/* --- Calibration gesture: button and touch held together (REQ-CAL-001) --- */
+
+static hmi_combo_t s_combo;
+
+/** @brief One step of the gesture tracker; returns whether it reports the gesture. */
+static bool combo_at(bool button, bool touch, uint32_t now_ms, bool *locked)
+{
+    bool gesture = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_step(&s_combo, button, touch, now_ms, &gesture, locked));
+    return gesture;
+}
+
+/** @brief Hold both inputs every 100 ms from from_ms to to_ms included; returns the gestures reported. */
+static uint8_t combo_hold(uint32_t from_ms, uint32_t to_ms)
+{
+    uint8_t gestures = 0u;
+    uint32_t t = from_ms;
+    bool locked = false;
+
+    while ((to_ms - t) < 0x80000000u) {
+        if (combo_at(true, true, t, &locked)) {
+            gestures++;
+        }
+        TEST_ASSERT_TRUE(locked);
+        t += 100u;
+    }
+    return gestures;
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_both_held_5_s_report_the_gesture_once_not_before(void)
+{
+    bool locked = false;
+
+    TEST_ASSERT_EQUAL_UINT32(5000u, HMI_CAL_GESTURE_MS);
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(1000u, 5999u));      /* 4.999 s. */
+    TEST_ASSERT_TRUE(combo_at(true, true, 6000u, &locked));     /* 5 s. */
+    TEST_ASSERT_TRUE(locked);
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(6100u, 30000u));     /* Held on: once only. */
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_one_input_alone_is_never_the_gesture_nor_locked(void)
+{
+    uint32_t t;
+    bool locked = true;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    for (t = 0u; t < 20000u; t += 100u) {
+        TEST_ASSERT_FALSE(combo_at(true, false, t, &locked));
+        TEST_ASSERT_FALSE(locked);
+    }
+    for (t = 20000u; t < 40000u; t += 100u) {
+        TEST_ASSERT_FALSE(combo_at(false, true, t, &locked));
+        TEST_ASSERT_FALSE(locked);
+    }
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_stays_locked_until_both_inputs_are_released(void)
+{
+    bool locked = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    (void)combo_hold(0u, 2000u);
+    /* Touch released, button still held: the button long press must not act. */
+    TEST_ASSERT_FALSE(combo_at(true, false, 2100u, &locked));
+    TEST_ASSERT_TRUE(locked);
+    TEST_ASSERT_FALSE(combo_at(true, false, 9000u, &locked));
+    TEST_ASSERT_TRUE(locked);
+    TEST_ASSERT_FALSE(combo_at(false, false, 9100u, &locked));
+    TEST_ASSERT_FALSE(locked);
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_release_of_one_input_restarts_the_5_s(void)
+{
+    bool locked = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(0u, 4900u));
+    TEST_ASSERT_FALSE(combo_at(true, false, 5000u, &locked));   /* Touch lifted for one step. */
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(5100u, 10099u));     /* 4.999 s from the new hold. */
+    TEST_ASSERT_TRUE(combo_at(true, true, 10100u, &locked));
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_new_hold_after_a_release_reports_again(void)
+{
+    bool locked = true;
+
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_EQUAL_UINT8(1u, combo_hold(0u, 6000u));
+    TEST_ASSERT_FALSE(combo_at(false, false, 6100u, &locked));
+    TEST_ASSERT_FALSE(locked);
+    TEST_ASSERT_EQUAL_UINT8(1u, combo_hold(6200u, 11200u));
+}
+
+/* @verifies REQ-CAL-001 */
+static void test_hmi_combo_gesture_holds_across_the_clock_wrap(void)
+{
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_EQUAL_UINT8(0u, combo_hold(0xFFFFF000u, 0xFFFFF000u + 4900u));
+    TEST_ASSERT_EQUAL_UINT8(1u, combo_hold(0xFFFFF000u + 5000u, 0xFFFFF000u + 5000u));
+}
+
+/* @verifies REQ-CAL-001 REQ-NFR-002 */
+static void test_hmi_combo_rejects_null(void)
+{
+    bool gesture = false;
+    bool locked = false;
+
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_combo_init(NULL));
+    TEST_ASSERT_EQUAL_INT(GG_OK, hmi_combo_init(&s_combo));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_combo_step(NULL, true, true, 0u, &gesture, &locked));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_combo_step(&s_combo, true, true, 0u, NULL, &locked));
+    TEST_ASSERT_EQUAL_INT(GG_ERR_NULL, hmi_combo_step(&s_combo, true, true, 0u, &gesture, NULL));
+}
+
 // DEV-03: Unity runner entry point, called by the test harness; MISRA 8.6 does not apply.
 // cppcheck-suppress misra-c2012-8.6
 int main(void)
@@ -726,5 +926,16 @@ int main(void)
     RUN_TEST(test_hmi_row_shows_the_test_and_the_warm_up_extension);
     RUN_TEST(test_hmi_row_of_an_unknown_state_reads_fault);
     RUN_TEST(test_hmi_row_rejects_null_and_a_short_buffer);
+    RUN_TEST(test_hmi_row_shows_cal_and_the_hours_left_next_to_normal);
+    RUN_TEST(test_hmi_row_shows_the_old_and_new_offsets_during_the_decision);
+    RUN_TEST(test_hmi_row_of_offsets_too_wide_is_cut_at_16_characters);
+    RUN_TEST(test_hmi_row_hides_the_calibration_outside_normal_and_during_the_test);
+    RUN_TEST(test_hmi_combo_both_held_5_s_report_the_gesture_once_not_before);
+    RUN_TEST(test_hmi_combo_one_input_alone_is_never_the_gesture_nor_locked);
+    RUN_TEST(test_hmi_combo_stays_locked_until_both_inputs_are_released);
+    RUN_TEST(test_hmi_combo_release_of_one_input_restarts_the_5_s);
+    RUN_TEST(test_hmi_combo_new_hold_after_a_release_reports_again);
+    RUN_TEST(test_hmi_combo_gesture_holds_across_the_clock_wrap);
+    RUN_TEST(test_hmi_combo_rejects_null);
     return UNITY_END();
 }

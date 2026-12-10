@@ -212,6 +212,24 @@ static void test_cli_prints_a_zero_low_as_channel_and_lowest_value(void)
     TEST_ASSERT_EQUAL_STRING("0 3720 ZERO_LOW 1 29\r\nEND\r\n", capture);
 }
 
+/* @verifies REQ-LOG-004 REQ-CAL-003 */
+static void test_cli_prints_a_calibration_step_and_its_detail(void)
+{
+    log_event(7200u, EVENTLOG_CAL, (uint16_t)((EVENTLOG_CAL_CANCELLED << EVENTLOG_CAL_STEP_SHIFT) | (EVENTLOG_CAL_BY_CHANNEL + 1u)));
+    TEST_ASSERT_EQUAL_INT(GG_OK, type_line("log"));
+    drain();
+    TEST_ASSERT_EQUAL_STRING("0 7200 CAL 2 9\r\nEND\r\n", capture);
+}
+
+/* @verifies REQ-LOG-004 REQ-CAL-004 REQ-CAL-005 */
+static void test_cli_prints_a_calibration_offset_as_channel_and_value(void)
+{
+    log_event(259320u, EVENTLOG_CAL_ZERO, (uint16_t)(((uint16_t)1u << EVENTLOG_PEAK_CHANNEL_SHIFT) | 33u));
+    TEST_ASSERT_EQUAL_INT(GG_OK, type_line("log"));
+    drain();
+    TEST_ASSERT_EQUAL_STRING("0 259320 CAL_ZERO 1 33\r\nEND\r\n", capture);
+}
+
 /* @verifies REQ-LOG-005 */
 static void test_cli_status_prints_the_last_snapshot(void)
 {
@@ -517,6 +535,8 @@ int main(void)
     RUN_TEST(test_cli_names_the_bandgap_code);
     RUN_TEST(test_cli_prints_a_maintenance_peak_as_channel_and_value);
     RUN_TEST(test_cli_prints_a_zero_low_as_channel_and_lowest_value);
+    RUN_TEST(test_cli_prints_a_calibration_step_and_its_detail);
+    RUN_TEST(test_cli_prints_a_calibration_offset_as_channel_and_value);
     RUN_TEST(test_cli_status_prints_the_last_snapshot);
     RUN_TEST(test_cli_status_before_any_snapshot_prints_zeros);
     RUN_TEST(test_cli_status_prints_a_negative_concentration_as_zero);
