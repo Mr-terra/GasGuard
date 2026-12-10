@@ -106,7 +106,7 @@ the rules, skills and agents it worked with.
 The author answers quiz questions on each module (`explain-module` skill). The
 results and the concepts to review are kept in
 [`learning-log.md`](learning-log.md). The aim is that the author can explain
-and defend every line in an interview.
+and defend every line of the code.
 
 ## 5. Limits
 

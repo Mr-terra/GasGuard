@@ -44,7 +44,7 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [ ] README: photo, demo GIF/video, quality badges (needs the bench for the photo and demo; wiring section exists)
 - [x] Short section "How this project was built with Claude Code" (the `.claude/` setup as quality system)
 - [x] Tag `v1.0` (after the author validates Day 5): on `cc7e4f5`
-- [ ] **Learn:** full `explain-module` pass on `detector` and `diag` — mock interview
+- [ ] **Learn:** full `explain-module` pass on `detector` and `diag` — quiz on the whole design
 
 ## After v1.0 — bench feedback and test quality (2026-11-19 to 2026-11-27)
 Work decided by the author after the tag, from the bench sessions and the test
@@ -75,7 +75,7 @@ shown to the author before the code.
 - [ ] `safety-impact` (new FMEA rows: slow leak calibrated as clean air, wrong gesture, offsets lost in EEPROM), docs/02 state machine and LCD, docs/05, README, `test-report` bench steps
 - [ ] Bench: full 72 h calibration on the board, `RECAL` forced with a raised offset
 
-## Version 2 (during the hiring process)
+## Version 2 (planned)
 Modbus RTU over UART (industrial standard), MQ7 CO channel with heater cycling,
 PC simulator with plots, low-power mode, HIL test with a second board.
 - [ ] Brown-out at 4.3 V: write only the extended fuse (`efuse = 0xFC`) with an ISP programmer, read back with `#b` (`BENCH EFUSE 252 4300`); FMEA F13 then goes from 30 to 15 (HW-006, decided by the author on 2026-11-29)

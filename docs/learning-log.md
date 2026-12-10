@@ -1,6 +1,6 @@
 # Learning log
 
-Interview-preparation sessions run with the `explain-module` skill. One entry per
+Learning sessions run with the `explain-module` skill. One entry per
 session: date, module, score out of 5, and the concepts to review before the next
 session.
 
