@@ -21,7 +21,7 @@ multimeter or the serial monitor (tools in
 | Brown-out at 4.3 V | Version 2, once an ISP programmer is available (HW-006): write only `efuse = 0xFC` (read the three fuses first), then `#b` in the bench image must read `BENCH EFUSE 252 4300`; a start on USB alone must not reach the display | HW-006, FMEA F13 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
 | Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (106 and 30 since the calibration of 2026-12-14). A value under an offset means a leak reads low by the gap: run a new calibration (FMEA F45) | REQ-FUN-003 |
-| Calibration cancel | Gesture done on 2026-12-11 (section below); the cancel is still open. Product image, NORMAL: start a calibration, release both inputs, then a 3 s touch → MAINTENANCE, `CAL 2 5` in the log, line 1 back to `MAINT`; `cfg` still shows the stored offsets | REQ-CAL-003 |
+| Calibration cancel by MAINTENANCE | The cancels by ALARM_1 and by a channel out passed on 2026-12-14 (section below); this one is still open. Product image, NORMAL: start a calibration, release both inputs, then a 3 s touch → MAINTENANCE, `CAL 2 5` in the log, line 1 back to `MAINT`; `cfg` still shows the stored offsets | REQ-CAL-003 |
 
 ## Day 6 — zero calibration on the board (2026-12-10 to 2026-12-14)
 
@@ -38,14 +38,16 @@ captures (`log`, `cfg`, `status`) and from the LCD as read by the author.
 | Product image, after 24 h | `ZERO_LOW 0 101` at 64979 s; `STATUS 1 0 104 30 435 1` (MQ-5 104, MQ-2 30) | REQ-FUN-007 |
 | Gesture | **Pass**: `CAL 0 0` at 86266 s, `NORMAL CAL 72H` on line 1, no `MODE 5` (MAINTENANCE) logged | REQ-CAL-001, REQ-CAL-002 |
 | 72 h run | **Pass**: decision at 345466 s, 259200 s after the start, exactly 72 h. At least 6 stuck-only FAULTs during the run (those still in the ring) did not cancel it | REQ-CAL-002, REQ-CAL-003 |
-| Decision and store | **Pass**: `CAL_ZERO 0 106`, `CAL_ZERO 1 30`, line 1 `Z 111>106 35>30`; long press accepted 270 s later, `CAL 1 0`; `cfg` then reads `CFG 100 250 20 120 106 30 0` (new offsets, copy A) | REQ-CAL-005, REQ-CFG-001 |
+| Decision and store | **Pass**: `CAL_ZERO 0 106`, `CAL_ZERO 1 30`, line 1 `Z 111>106 35>30`; long press accepted 270 s later, `CAL 1 0`; `cfg` then reads `CFG 100 250 20 120 106 30 0` (new offsets, copy A); `RECAL` gone from line 1 | REQ-CAL-005, REQ-CFG-001 |
 | Power cut | **Pass**: USB and supply removed, then back: `RESET 4`, `MODE 1` at 120 s, no `CONFIG 2` any more; `cfg` unchanged (`106 30 0`); `STATUS 1 13 120 34 433 1` | REQ-CFG-001, REQ-CAL-005 |
 | Stuck-only FAULT | **Pass**: 18 `FAULT 6` between 62713 s and 85932 s, lasting 1 s to 1352 s, all ended without a restart. The relay output is low during each one: nuisance FAULTs (FMEA F46) | REQ-SAF-003, REQ-SAF-007 |
 | Reading without gas | On 2026-12-14 the reading rose to about 5 %LEL in the closed room (building without gas supply) and fell to 2.3, then 1.7 %LEL after the window was opened. Probable cause: cross-sensitivity to the room air (FMEA F05); the source was not identified. No alarm | REQ-FUN-005 |
+| Cancel by ALARM_1 | **Pass**: lighter gas on purpose 5 s after `CAL 0 0`: `MODE 2` and `CAL 2 2` at 190 s, `MODE 3` at 191 s, back to `MODE 1` at 218 s; `cfg` still `106 30 0` | REQ-CAL-003, REQ-ALM-001, REQ-ALM-002 |
+| Cancel by a channel out | **Pass, not planned**: 10 s after `CAL 0 0`, `CHANNEL 1` and `CAL 2 9` at 947 s; the MQ-2 was back in service for 54 s only, so it was not stuck. Not unplugged on purpose: probably a bad contact, perhaps linked to the next row. `cfg` still `106 30 0`. The author then cut the power to start clean | REQ-CAL-003, REQ-SAF-002 |
+| Sensors touching each other | **Bench incident**: the two sensor modules were in contact and the reading rose to 97 %LEL without gas: `MODE 2` then `MODE 3` at 901 s, `MODE 1` at 920 s. A false alarm, on the safe side; the exact electrical path was not measured. The modules must be fixed apart | REQ-ALM-002 |
 
-Not run on the board: a refused calibration, the timeout, a failed store and the
-cancel causes (host tests only). The cancel by MAINTENANCE is in the open steps.
-That `RECAL` left line 1 at the acceptance was not recorded.
+Not run on the board: a refused calibration, the timeout and a failed store (host
+tests only). The cancel by MAINTENANCE is in the open steps.
 
 ## v1.1 bench, session B: bench image (2026-11-29)
 
