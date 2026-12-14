@@ -20,12 +20,32 @@ multimeter or the serial monitor (tools in
 | Display time | Bench image: third number of the `BENCH` line **after an alarm** (FAULT, MAINTENANCE and the functional test done in session B: 5 to 6 ms); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
 | Brown-out at 4.3 V | Version 2, once an ISP programmer is available (HW-006): write only `efuse = 0xFC` (read the three fuses first), then `#b` in the bench image must read `BENCH EFUSE 252 4300`; a start on USB alone must not reach the display | HW-006, FMEA F13 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
-| All channels stuck | One night with both sensors in clean air: any FAULT `6` (stuck) ends by itself when a channel moves; no restart needed. Seen twice in one hour in session B (2026-11-29), both ended 1 s later; the night is still open | REQ-SAF-003, REQ-SAF-007 |
-| Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (111 and 35). A value under an offset means a leak reads low by the gap: lower the offset (FMEA F45) | REQ-FUN-003 |
-| Calibration in the configuration | Day 6: the zero offsets are in the configuration (defaults MQ-5 111, MQ-2 35); the span stays compiled in (REQ-FUN-003 amended, ADR-10). On the board: after the first flash of the Day 6 firmware every start logs `CONFIG 2` until a calibration is accepted (old copies read as invalid, ADR-11); `cfg` and `status` read as before; save the old `log` before that flash, it is lost once | REQ-FUN-003, REQ-CFG-002 |
-| Calibration gesture and cancel | Product image, NORMAL: hold the push button and the touch sensor together 5 s → line 1 `NORMAL CAL 72H`, `log` shows `CAL 0 0`; while both are held no functional test and no MAINTENANCE. Then a 3 s touch → MAINTENANCE and `CAL 2 5`, line 1 back to `MAINT` | REQ-CAL-001, REQ-CAL-002, REQ-CAL-003 |
-| Full calibration | 72 h in clean air after the gesture, board powered all along; at the end `CAL_ZERO 0 <v>` and `CAL_ZERO 1 <v>` in the log and `Z old>new` on line 1; a long press within 10 min → `CAL 1 0`, no functional test, `cfg` shows the new offsets, `RECAL` cleared; after a restart no `CONFIG` entry any more (copy A is used, so the `CONFIG 2` of every start stops) | REQ-CAL-004, REQ-CAL-005, REQ-CFG-001 |
-| `RECAL` on the board | Decided by the author on 2026-12-10: a temporary image, `make avr-recal` (`gasguard_recal.hex`, flashed with `-Bench`), whose default MQ-5 zero is 135 raw. Needs no valid configuration stored (after the first Day 6 flash every start logs `CONFIG 2`). Expected: after 1 h of clean air past the warm-up, `ZERO_LOW 0 <lowest raw>` and `NORMAL RECAL`. Then the full calibration in the same image: the new MQ-5 offset (about 111) is within 30 raw of 135, so it can be accepted and `RECAL` clears. Flash the product image (`make avr`) afterwards: the stored offsets are real clean-air values and stay valid for it (FMEA F49) | REQ-FUN-007, REQ-HMI-011, REQ-CAL-005 |
+| Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (106 and 30 since the calibration of 2026-12-14). A value under an offset means a leak reads low by the gap: run a new calibration (FMEA F45) | REQ-FUN-003 |
+| Calibration cancel | Gesture done on 2026-12-11 (section below); the cancel is still open. Product image, NORMAL: start a calibration, release both inputs, then a 3 s touch → MAINTENANCE, `CAL 2 5` in the log, line 1 back to `MAINT`; `cfg` still shows the stored offsets | REQ-CAL-003 |
+
+## Day 6 — zero calibration on the board (2026-12-10 to 2026-12-14)
+
+Firmware: branch `day-6`, commit `c70a189`. RECAL image on 2026-12-10, then the
+product image from 2026-12-10 22:40 to the end. The sensors had been unpowered
+for 10 days before the session. Board in a living room with normal use (cooking
+included), not in controlled clean air. The results come from the serial
+captures (`log`, `cfg`, `status`) and from the LCD as read by the author.
+
+| Step | Result | Requirement |
+|---|---|---|
+| `RECAL` (RECAL image, MQ-5 zero 135) | **Pass**: `MODE 1` at 120 s, `ZERO_LOW 0 99` at 3720 s, so exactly 1 h after the warm-up, and `NORMAL RECAL` on line 1. Channels found stuck in between did not restart the hour (ADR-12) | REQ-FUN-007, REQ-HMI-011 |
+| Change of plan | The MQ-5 lowest value, 99, is 36 raw under the zero of the RECAL image: that calibration would have been refused (limit 30). The calibration was run in the product image instead (zeros 111 and 35), so a refusal was not tried on the board | REQ-CAL-004 |
+| Product image, after 24 h | `ZERO_LOW 0 101` at 64979 s; `STATUS 1 0 104 30 435 1` (MQ-5 104, MQ-2 30) | REQ-FUN-007 |
+| Gesture | **Pass**: `CAL 0 0` at 86266 s, `NORMAL CAL 72H` on line 1, no `MODE 5` (MAINTENANCE) logged | REQ-CAL-001, REQ-CAL-002 |
+| 72 h run | **Pass**: decision at 345466 s, 259200 s after the start, exactly 72 h. At least 6 stuck-only FAULTs during the run (those still in the ring) did not cancel it | REQ-CAL-002, REQ-CAL-003 |
+| Decision and store | **Pass**: `CAL_ZERO 0 106`, `CAL_ZERO 1 30`, line 1 `Z 111>106 35>30`; long press accepted 270 s later, `CAL 1 0`; `cfg` then reads `CFG 100 250 20 120 106 30 0` (new offsets, copy A) | REQ-CAL-005, REQ-CFG-001 |
+| Power cut | **Pass**: USB and supply removed, then back: `RESET 4`, `MODE 1` at 120 s, no `CONFIG 2` any more; `cfg` unchanged (`106 30 0`); `STATUS 1 13 120 34 433 1` | REQ-CFG-001, REQ-CAL-005 |
+| Stuck-only FAULT | **Pass**: 18 `FAULT 6` between 62713 s and 85932 s, lasting 1 s to 1352 s, all ended without a restart. The relay output is low during each one: nuisance FAULTs (FMEA F46) | REQ-SAF-003, REQ-SAF-007 |
+| Reading without gas | On 2026-12-14 the reading rose to about 5 %LEL in the closed room (building without gas supply) and fell to 2.3, then 1.7 %LEL after the window was opened. Probable cause: cross-sensitivity to the room air (FMEA F05); the source was not identified. No alarm | REQ-FUN-005 |
+
+Not run on the board: a refused calibration, the timeout, a failed store and the
+cancel causes (host tests only). The cancel by MAINTENANCE is in the open steps.
+That `RECAL` left line 1 at the acceptance was not recorded.
 
 ## v1.1 bench, session B: bench image (2026-11-29)
 

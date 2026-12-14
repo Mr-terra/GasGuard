@@ -533,7 +533,7 @@ Accepted deviations from the coding standard are listed in
 - Mutation testing with Mull on twelve modules, every survivor triaged.
 - `cfg` command: the configuration in use, with the zero offsets since Day 6, and its source, read only (REQ-LOG-006).
 
-**Day 6 (done in the code, bench run pending)**: zero offsets stored in the
+**Day 6 (done, calibrated on the board on 2026-12-14)**: zero offsets stored in the
 configuration (ADR-11), a `RECAL` warning when they are out of date
 (REQ-FUN-007), and the 72 h zero calibration on the board (REQ-CAL-001..005)
 ([`PLAN.md`](PLAN.md)).
