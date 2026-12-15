@@ -20,10 +20,10 @@ multimeter or the serial monitor (tools in
 | Display time | Bench image: third number of the `BENCH` line **after an alarm** (FAULT, MAINTENANCE and the functional test done in session B: 5 to 6 ms); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
 | Brown-out at 4.3 V | Version 2, once an ISP programmer is available (HW-006): write only `efuse = 0xFC` (read the three fuses first), then `#b` in the bench image must read `BENCH EFUSE 252 4300`; a start on USB alone must not reach the display | HW-006, FMEA F13 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
+| New zero calibration | The MQ-5 read 96 on 2026-12-15, under its zero of 106: run the 72 h calibration again when the value is steady, then check `cfg` | REQ-CAL-002, REQ-CAL-005 |
 | Zero offsets re-check | Every month for the first three months, then at each periodic gas test: `tools/status-log.ps1` for one day in clean air; the lowest MQ-5 and MQ-2 raw values must stay at or above the offsets (106 and 30 since the calibration of 2026-12-14). A value under an offset means a leak reads low by the gap: run a new calibration (FMEA F45) | REQ-FUN-003 |
-| Calibration cancel by MAINTENANCE | The cancels by ALARM_1 and by a channel out passed on 2026-12-14 (section below); this one is still open. Product image, NORMAL: start a calibration, release both inputs, then a 3 s touch → MAINTENANCE, `CAL 2 5` in the log, line 1 back to `MAINT`; `cfg` still shows the stored offsets | REQ-CAL-003 |
 
-## Day 6 — zero calibration on the board (2026-12-10 to 2026-12-14)
+## Day 6 — zero calibration on the board (2026-12-10 to 2026-12-15)
 
 Firmware: branch `day-6`, commit `c70a189`. RECAL image on 2026-12-10, then the
 product image from 2026-12-10 22:40 to the end. The sensors had been unpowered
@@ -43,11 +43,15 @@ captures (`log`, `cfg`, `status`) and from the LCD as read by the author.
 | Stuck-only FAULT | **Pass**: 18 `FAULT 6` between 62713 s and 85932 s, lasting 1 s to 1352 s, all ended without a restart. The relay output is low during each one: nuisance FAULTs (FMEA F46) | REQ-SAF-003, REQ-SAF-007 |
 | Reading without gas | On 2026-12-14 the reading rose to about 5 %LEL in the closed room (building without gas supply) and fell to 2.3, then 1.7 %LEL after the window was opened. Probable cause: cross-sensitivity to the room air (FMEA F05); the source was not identified. No alarm | REQ-FUN-005 |
 | Cancel by ALARM_1 | **Pass**: lighter gas on purpose 5 s after `CAL 0 0`: `MODE 2` and `CAL 2 2` at 190 s, `MODE 3` at 191 s, back to `MODE 1` at 218 s; `cfg` still `106 30 0` | REQ-CAL-003, REQ-ALM-001, REQ-ALM-002 |
-| Cancel by a channel out | **Pass, not planned**: 10 s after `CAL 0 0`, `CHANNEL 1` and `CAL 2 9` at 947 s; the MQ-2 was back in service for 54 s only, so it was not stuck. Not unplugged on purpose: probably a bad contact, perhaps linked to the next row. `cfg` still `106 30 0`. The author then cut the power to start clean | REQ-CAL-003, REQ-SAF-002 |
+| Cancel by a channel out | **Pass, not planned**: 10 s after `CAL 0 0`, `CHANNEL 1` and `CAL 2 9` at 947 s; the MQ-2 was back in service for 54 s only, so it was not stuck. Not unplugged on purpose: probably a loose MQ-2 cable (the author later found one unplugged), perhaps linked to the next row. `cfg` still `106 30 0`. The author then cut the power to start clean | REQ-CAL-003, REQ-SAF-002 |
 | Sensors touching each other | **Bench incident**: the two sensor modules were in contact and the reading rose to 97 %LEL without gas: `MODE 2` then `MODE 3` at 901 s, `MODE 1` at 920 s. A false alarm, on the safe side; the exact electrical path was not measured. The modules must be fixed apart | REQ-ALM-002 |
+| Cancel by MAINTENANCE | **Pass**: `CAL 0 0` at 930 s, `MODE 5` and `CAL 2 5` at 939 s; `cfg` still `106 30 0` | REQ-CAL-003, REQ-HMI-008 |
+| MQ-5 after the gas and the contact | Raw 89 a few minutes later, 96 after one night (2026-12-15), so 10 raw under its new zero: a leak reads about 1 %LEL low on that channel (FMEA F45, F53). The cause is not proven; 99 was already read on 2026-12-10, before the contact. A new calibration is to be run when the value is steady | REQ-FUN-003, REQ-FUN-007 |
+| Gas test after the incident | **Pass**: lighter gas on the MQ-2, then on the MQ-5, in MAINTENANCE: `MODE 5` at 45339 s, `MODE 1` at 45939 s (10 min), `PEAK 0 874` and `PEAK 1 791`, no alarm state. Both sensors respond | REQ-LOG-001, REQ-HMI-008..010 |
+| Stuck-only FAULT, second night | 21 `FAULT 6` between 20254 s and 45216 s, 7972 s in total, 32 % of the time, the longest 2952 s; all ended by themselves. Too many for real use (FMEA F46) | REQ-SAF-003, REQ-SAF-007 |
 
 Not run on the board: a refused calibration, the timeout and a failed store (host
-tests only). The cancel by MAINTENANCE is in the open steps.
+tests only).
 
 ## v1.1 bench, session B: bench image (2026-11-29)
 
