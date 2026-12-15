@@ -25,7 +25,6 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [x] I2C scan → confirm LCD RGB address: 0x3E and 0x62 answer (0x70 also answers, to be identified)
 - [x] `drivers/`: lcd_rgb, buzzer, relay, button (debounce), with host tests
 - [x] First flash: boot banner on UART, LCD shows "GasGuard" (green backlight)
-- [ ] **Learn:** registers and bit masks, `volatile`, ISRs, atomic access (quiz on the timer and channel_select done; drivers pending)
 
 ## Day 4 — Integration and robustness
 - [x] `main.c` scheduler, watchdog kick policy, overrun + stack watermark — REQ-SAF-005..009 (stack painting and check: measured on the board on 2026-11-29; a value after an alarm is still open)
@@ -33,7 +32,6 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [x] HMI: patterns, ack/reset, functional test, maintenance mode, LCD concentration — REQ-HMI-* (FMEA F36 accepted by the author)
 - [x] Scenario tests SC-11, SC-12, SC-14, SC-16 (SC-15 in unit tests)
 - [x] Bench test with potentiometer (simulation build), then real gas sensors: real sensors done on Day 5 (lighter gas, ALARM_1/ALARM_2, latch, silence, maintenance, functional test); simulation build flashed and validated on 2026-11-14 (test report)
-- [ ] **Learn:** CRC, EEPROM wear, watchdog design, why fail-safe relay
 - [~] **Remove DEV-05** (docs/04 §5): removed where `app/` or the tests call the function; kept on the prototypes that only `main.c` calls (cppcheck does not lint `main.c`)
 - [x] **Replace the TODO in `app/detector/detector.c`** (`default` branch of `step_state`) with `diag_raise()`, once the event log exists
 
@@ -41,10 +39,9 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [x] `make check` without `--allow-gaps`: 100 % traceability (45/45, strict run of `tools/trace.py`)
 - [~] `misra-review` on the whole tree: cppcheck MISRA and clang-tidy pass on every library and test file; `main.c` is outside the cppcheck scope and was reviewed by hand only
 - [~] Hardware test report `docs/test-report.md` + logic-analyzer screenshots: Day 5 board session recorded (alarms, latch, HMI, log, bandgap fix, calibration); since then the watchdog (570 ms) and the stack were measured on 2026-11-29; open: relay module (none fitted), stack and display time after an alarm. Screenshots: none so far, no logic analyser on the bench; one can be added if a timing check needs it
-- [ ] README: photo, demo GIF/video, quality badges (needs the bench for the photo and demo; wiring section exists)
+- [x] README: photos of the bench (`docs/img/`), CI badge and wiring section
 - [x] Short section "How this project was built with Claude Code" (the `.claude/` setup as quality system)
 - [x] Tag `v1.0` (after the author validates Day 5): on `cc7e4f5`
-- [ ] **Learn:** full `explain-module` pass on `detector` and `diag` — quiz on the whole design
 
 ## After v1.0 — bench feedback and test quality (2026-11-19 to 2026-11-27)
 Work decided by the author after the tag, from the bench sessions and the test

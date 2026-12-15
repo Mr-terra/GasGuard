@@ -13,6 +13,12 @@ task timing, stack usage and EEPROM integrity.
 > are uncalibrated, low-cost parts. Do not rely on this firmware to protect
 > people or property.
 
+![GasGuard on the bench: Arduino Uno, breadboard, LCD showing NORMAL 1.1 %LEL on a green backlight, two MQ gas sensors, touch sensor and button](docs/img/bench-normal.jpg)
+
+| WARMUP (yellow) | ALARM_2 (red, latched) |
+|---|---|
+| ![LCD showing WARMUP 1.2 %LEL on a yellow backlight](docs/img/warmup.jpg) | ![LCD showing ALARM 2, 38.0 %LEL on a red backlight](docs/img/alarm-2.jpg) |
+
 ---
 
 ## Contents
