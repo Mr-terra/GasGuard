@@ -5,7 +5,7 @@
 | Product | GasGuard — combustible gas detector firmware (portfolio / demonstrator) |
 | Target | Arduino Uno R3 (ATmega328P, 16 MHz, 32 KB flash, 2 KB SRAM, 1 KB EEPROM) |
 | Language | C99, bare-metal (avr-gcc + avr-libc, no Arduino framework) |
-| Status | v0.1 — draft |
+| Status | Implemented in v1.3; changes are approved by the author and dated in the text |
 
 > **Disclaimer.** GasGuard is a learning and demonstration project. MQ-series
 > sensors are uncalibrated, low-cost parts. This device is **not** a certified
@@ -23,7 +23,7 @@ its own measurement, it must say so and move to a safe state.
 - Each requirement has a unique ID: `REQ-<AREA>-<NNN>`.
   Areas: `FUN` (function), `ALM` (alarm), `SAF` (safety / diagnostics),
   `HMI` (user interface), `CFG` (configuration / storage), `LOG` (event log),
-  `NFR` (non-functional).
+  `CAL` (zero calibration), `NFR` (non-functional).
 - "shall" = mandatory, "should" = recommended.
 - Every requirement must be traced to code (`@req` tag) and to at least one test
   (see `docs/05-verification-plan.md`).
@@ -72,7 +72,7 @@ Any mode → `FAULT`. `NORMAL` ⇄ `MAINTENANCE` (operator request, time-limited
 | REQ-SAF-003 | A gas channel shall be declared faulty if its raw value does not change by more than 1 LSB over 10 minutes outside WARMUP (stuck sensor). It shall return to service as soon as its value moves by more than 1 LSB. |
 | REQ-SAF-004 | The firmware shall measure the internal 1.1 V bandgap through the ADC 2 s after start-up, then every 60 s. A failed or out-of-tolerance (±10 %) measurement shall be measured again 1 s later; an ADC fault shall be raised only if both measurements fail or are out of tolerance. After each reset, the first failed or out-of-tolerance measurement shall be written to the event log with its raw value (0 if the read failed), even if the second one is good. |
 | REQ-SAF-005 | The hardware watchdog shall be enabled with a timeout of 500 ms and serviced only from the main loop once all periodic tasks have run. |
-| REQ-SAF-006 | At boot, the firmware shall read the reset cause; a watchdog or brown-out reset shall be logged and displayed. |
+| REQ-SAF-006 | At boot, the firmware shall read the reset cause and write it to the event log, with its own code for a watchdog and for a brown-out reset. *Display of the cause removed, approved by the author on 2026-12-15: it was never implemented, and the bootloader of the board clears the cause (README, known limitations).* |
 | REQ-SAF-007 | If all gas channels are faulty, or the ADC is faulty, the firmware shall enter FAULT. FAULT shall de-energise the relay and sound the fault buzzer pattern. FAULT shall be latched until a restart, except when every channel is out only because it is stuck (REQ-SAF-003): that FAULT shall end by itself as soon as a channel is in use again, and the detector shall return to the state it had before. |
 | REQ-SAF-008 | The scheduler shall detect a task overrun (cycle > 100 ms) and log it; 3 consecutive overruns shall raise FAULT. |
 | REQ-SAF-009 | Unused stack shall be painted at boot; the firmware shall check the stack watermark every second and raise FAULT if fewer than 64 bytes remain. |

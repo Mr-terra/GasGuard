@@ -2,7 +2,7 @@
  * @file reset_cause.h
  * @brief Hardware interface: why the microcontroller last reset.
  *
- * Read once at boot, then logged and shown on the display (REQ-SAF-006).
+ * Read once at boot, then written to the event log (REQ-SAF-006).
  * The extended fuse byte is also readable here: its BODLEVEL bits set the
  * supply level of a brown-out reset (FMEA F13). Only the bench image reads it.
  *
