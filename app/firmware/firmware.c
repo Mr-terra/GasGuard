@@ -880,13 +880,14 @@ static void cal_start(firmware_t *fw, uint32_t now_ms)
  * Nothing here changes the detection: the readings go on with the stored
  * offsets until a long press stores new ones (REQ-CAL-002).
  *
+ * A corrupted calibration state is an internal fault: the run is dropped and the
+ * detector latches FAULT at the next sample (relay de-energised), instead of a
+ * watchdog reset that would restart the warm-up with the alarms inhibited. If a
+ * cancel cause is present in the same sample, the run is only cancelled.
+ *
  * @param fw      Firmware state.
  * @param now_ms  Current time.
  * @param gas     Selection of this sample.
- * A corrupted calibration state is an internal fault: the run is dropped and the
- * detector latches FAULT at the next sample (relay de-energised), instead of a
- * watchdog reset that would restart the warm-up with the alarms inhibited.
- *
  * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005 REQ-SAF-007
  */
 static void sample_calibration(firmware_t *fw, uint32_t now_ms, const firmware_gas_t *gas)
@@ -1084,8 +1085,9 @@ static void act_long_in_normal(firmware_t *fw, uint32_t now_ms)
  * @param fw      Firmware state.
  * @param event   Event of the push button.
  * @param now_ms  Current time.
- * @param locked  Button and touch were held together: the long press must not act in NORMAL.
+ * @param locked  Gesture lock (hmi_combo_step()): the long press must not act in NORMAL.
  * @return GG_OK or the error of the silence.
+ * @req REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-CAL-001 REQ-CAL-005
  */
 static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms, bool locked)
 {
@@ -1117,7 +1119,8 @@ static gg_status_t act_button(hmi_press_event_t event, firmware_t *fw, uint32_t 
  * @param fw      Firmware state.
  * @param event   Event of the touch sensor.
  * @param now_ms  Current time.
- * @param locked  Button and touch were held together.
+ * @param locked  Gesture lock (hmi_combo_step()): the touch must not act.
+ * @req REQ-HMI-008 REQ-CAL-001
  */
 static void act_touch(hmi_press_event_t event, firmware_t *fw, uint32_t now_ms, bool locked)
 {

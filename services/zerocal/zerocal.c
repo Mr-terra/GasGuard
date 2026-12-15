@@ -38,6 +38,7 @@ static const uint16_t k_zerocal_ceiling[ZEROCAL_CHANNELS] = {
  * @param cal     Calibration.
  * @param now_ms  Time to check.
  * @return true when the unsigned difference is ZEROCAL_PAST_MS or more.
+ * @req REQ-CAL-002 REQ-CAL-005
  */
 static bool before_start(const zerocal_t *cal, uint32_t now_ms)
 {
@@ -49,6 +50,7 @@ static bool before_start(const zerocal_t *cal, uint32_t now_ms)
  * @param cal     Calibration.
  * @param now_ms  Current time.
  * @return The elapsed time, in milliseconds.
+ * @req REQ-CAL-002 REQ-CAL-005
  */
 static uint32_t elapsed_ms(const zerocal_t *cal, uint32_t now_ms)
 {
@@ -133,6 +135,7 @@ gg_status_t zerocal_cancel(zerocal_t *cal)
  * @param candidate  Lowest value of the run.
  * @param stored     Offset stored at the start.
  * @return true when the candidate may be offered to the operator.
+ * @req REQ-CAL-004
  */
 static bool candidate_ok(uint8_t ch, uint16_t candidate, uint16_t stored)
 {
@@ -147,6 +150,7 @@ static bool candidate_ok(uint8_t ch, uint16_t candidate, uint16_t stored)
  * @param cal     Calibration, RUNNING.
  * @param now_ms  Time of the end.
  * @param result  Receives READY or REFUSED, with the candidates.
+ * @req REQ-CAL-002 REQ-CAL-004
  */
 static void run_end(zerocal_t *cal, uint32_t now_ms, zerocal_result_t *result)
 {
@@ -173,6 +177,7 @@ static void run_end(zerocal_t *cal, uint32_t now_ms, zerocal_result_t *result)
  * @param cal     Calibration, RUNNING.
  * @param sample  The sample.
  * @param result  Receives READY or REFUSED at the end.
+ * @req REQ-CAL-002
  */
 static void run_step(zerocal_t *cal, const zerocal_sample_t *sample, zerocal_result_t *result)
 {
@@ -247,6 +252,7 @@ gg_status_t zerocal_accept(zerocal_t *cal, uint32_t now_ms, zerocal_zeros_t *new
  * @param cal     Calibration, RUNNING.
  * @param now_ms  Current time.
  * @return The hours left.
+ * @req REQ-CAL-002
  */
 static uint8_t hours_left(const zerocal_t *cal, uint32_t now_ms)
 {

@@ -75,3 +75,8 @@ multimeter; timing is checked by ear, by counting, or from the event log.
   certified detector (README, limitations).
 - Gas tests use a short puff from an unlit lighter, in a ventilated room, away
   from any flame.
+- Fix the MQ-5 and MQ-2 modules apart so that they never touch, and hold their
+  cables in place. On 2026-12-14 the two modules touched and the reading rose
+  to 97 %LEL without gas, and an MQ-2 cable was later found unplugged (test report). Cut
+  the power (USB and supply) before moving a module or a cable: the sensor
+  cans are hot.

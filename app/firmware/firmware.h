@@ -238,9 +238,11 @@ gg_status_t firmware_boot(firmware_t *fw, hal_reset_cause_t cause, uint32_t now_
  *
  * @param fw      Firmware state. Must not be NULL.
  * @param now_ms  Current time.
- * @return GG_OK or GG_ERR_NULL, or GG_ERR_RANGE if the calibration state is corrupted
- *         (the cycle stops and the watchdog resets the board). A channel that cannot be
- *         read is reported to the detector as a fault.
+ * @return GG_OK, GG_ERR_NULL, or the first error of a service. A channel that cannot be read
+ *         is reported to the detector as a fault. A corrupted calibration state is not an
+ *         error here: the run is dropped and the detector enters FAULT (DET_FAULT_INTERNAL)
+ *         at the next sample, unless a cancel cause (REQ-CAL-003) is present: then the run is
+ *         only cancelled.
  * @req REQ-ALM-001 REQ-SAF-007 REQ-LOG-001 REQ-CAL-002 REQ-CAL-003 REQ-CAL-004 REQ-CAL-005
  */
 gg_status_t firmware_sample(firmware_t *fw, uint32_t now_ms);

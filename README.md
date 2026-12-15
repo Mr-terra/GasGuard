@@ -386,7 +386,7 @@ Individual targets:
 | `make coverage` | Line coverage report in `build/coverage/index.html` |
 | `make avr` | Cross-compiles `build/avr/gasguard.hex` for the ATmega328P |
 | `make avr-sim` | Simulation image `build/avr-sim/gasguard_sim.hex`: the MQ-5 channel reads the potentiometer on A2 (bench only, FMEA F41); with its two 330 Ω resistors (`docs/07-hardware.md`) the left end stop reads 0 %LEL and the right one 100 %LEL |
-| `make avr-recal` | RECAL bench image `build/avr-recal/gasguard_recal.hex`: default MQ-5 zero 135 raw instead of 111, so `ZERO_LOW` and `NORMAL RECAL` show after 1 h of clean air while no configuration is stored; a calibration in it can still be accepted (bench only, FMEA F49) |
+| `make avr-recal` | RECAL bench image `build/avr-recal/gasguard_recal.hex`: default MQ-5 zero 135 raw instead of 111, so `ZERO_LOW` and `NORMAL RECAL` show after 1 h of clean air while no configuration is stored; a calibration in it is refused if the MQ-5 goes under 105 raw, so calibrate in the product image (bench only, FMEA F49) |
 | `make avr-bench` | Bench image `build/avr-bench/gasguard_bench.hex`: timing and stack statistics on the UART, faults injected on command (bench only, FMEA F49) |
 | `make size` | Checks flash and RAM against the budget of REQ-NFR-005 |
 | `make trace` | Regenerates `docs/traceability.md`; `--allow-gaps` until Day 5 |
@@ -576,10 +576,13 @@ configuration (ADR-11), a `RECAL` warning when they are out of date
 - **The `log` command needs a newline** (`\n`): a carriage return alone is ignored.
   The first line after opening the port can read `ERR`, because a stray byte arrives
   when the port opens; send a newline first.
-- **Calm air gives short nuisance FAULTs.** In clean, still air a sensor can stay
+- **Calm air gives nuisance FAULTs, some of them long.** In clean, still air a sensor can stay
   within 1 LSB for 10 minutes and be seen as stuck. With both sensors stuck the
   detector enters FAULT code 6 and drops the relay; it ends by itself as soon as
-  a sensor moves (FMEA F46, REQ-SAF-007).
+  a sensor moves (FMEA F46, REQ-SAF-007). On the bench, in the night of
+  2026-12-14 to 2026-12-15, 21 of these FAULTs took 32 % of a 7 h log, the longest 49 min
+  ([`docs/test-report.md`](docs/test-report.md)). The safe side, but too many for
+  real use.
 - **An ageing sensing element is not detected by the firmware.** A dead heater
   reads as an open circuit (checked on the bench, FMEA F03), but an element that
   loses its sensitivity with a working heater looks like clean air. The monthly

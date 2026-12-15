@@ -45,6 +45,7 @@ gg_status_t zerowatch_init(zerowatch_t *watch)
  * @brief True when the sample is usable and more than the margin under its zero.
  * @param sample  The sample.
  * @return true when it counts towards the hour.
+ * @req REQ-FUN-007
  */
 static bool is_under_zero(const zerowatch_sample_t *sample)
 {

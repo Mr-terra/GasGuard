@@ -16,9 +16,10 @@
  * Next to `NORMAL` it shows a running calibration (`CAL` and the hours left), the
  * old and new offsets of its decision, or `RECAL` when a zero offset is out of
  * date; the text is built into the 16 characters and never past them.
- * The calibration gesture is both inputs held together for 5 s. From the moment
- * both are held until both are released, the gesture keeps a lock that the
- * firmware reads to stop the long press of each input from acting.
+ * The calibration gesture is both inputs pressed less than 1 s apart, then held
+ * together for 5 s. From the start of such a pair until both are released, the
+ * gesture keeps a lock that the firmware reads to stop the long press of each
+ * input from acting. An input stuck held makes no pair, so no lock (FMEA F26).
  *
  * @req REQ-HMI-001 REQ-HMI-003 REQ-HMI-004 REQ-HMI-005 REQ-HMI-006 REQ-HMI-007 REQ-HMI-011
  * @req REQ-CAL-001 REQ-CAL-002 REQ-CAL-005
@@ -421,6 +422,7 @@ gg_status_t hmi_format_lel(gg_conc_t conc, char *out, uint8_t size)
  * @brief Text of a detector state on the first row.
  * @param state  Detector state.
  * @return A zero-terminated text; `FAULT` for an unknown state.
+ * @req REQ-HMI-001
  */
 static const char *state_text(detector_state_t state)
 {
