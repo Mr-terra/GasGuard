@@ -121,7 +121,7 @@ Each survivor is either killed by a new test, or recorded below as
 
 | `app/firmware` | `firmware.c:269`, `:277`, `:498`, `:570`, `:669`, `:697`, `:842`, `:1029`, `:1093`, `:1152` | `now_ms / 1000` into `* 1000` in an event timestamp | Killed, except `:269`, `:277`, `:842` | No test checked the time of a log entry (REQ-LOG-002). The tests now check `uptime_s` of the mode change, overrun, bandgap, display, channel fault and peak entries, and `assert_uptimes_not_after()` checks every entry. The three boot entries are **equivalent**: `main.c` always boots at 0 ms, and 0 / 1000 = 0 * 1000 |
 | `app/firmware` | `firmware.c:298` | hysteresis of the configuration replaced by 42 | Killed | `firmware_alarm_1_clears_with_the_hysteresis_of_the_configuration`: ALARM_1 holds at AL1 - hysteresis and clears one step below |
-| `app/firmware` | `firmware.c:972`, `:1020`, `:1098` | the fault code of a stack, bandgap or timing fault replaced by 42 | Killed | The tests checked the FAULT state, not the code shown on the display (`FAULT 4`, `FAULT 1`, `FAULT 3`) |
+| `app/firmware` | `firmware.c:972`, `:1020`, `:1098` | the fault code of a stack, bandgap or timing fault replaced by 42 | Killed | The tests checked the FAULT state, not the code written to the log (`FAULT 4`, `FAULT 1`, `FAULT 3`) |
 | `app/firmware` | `firmware.c:596`, `:1054`, `:1056` | `now - start` into `now + start` in the warm-up end and the start counter clear | Killed | `firmware_warmup_and_start_count_clear_hold_across_the_timer_wrap`: every test booted at 0 ms, where both are equal |
 | `app/firmware` | `firmware.c:1060` | the complement byte of the cleared start counter wrong | Killed | Same test: it reads the two stored bytes, 0 and 0xFF |
 | `app/firmware` | `firmware.c:224` | `raw <= 5` into `<` (open-circuit limit) | Killed | `firmware_reading_at_the_open_circuit_limit_is_never_used`: at exactly 5 the channel would be used for 5 samples before the range fault |
@@ -150,7 +150,7 @@ Each survivor is either killed by a new test, or recorded below as
 | `app/cli` | `cli.c:353`, `:354` | dump position set to 42 at init | Equivalent | Set by `start_dump()` before a dump reads it |
 | `app/firmware` | `firmware.c:816`, `:817` | the defaults set before the configuration is loaded | Equivalent | `config_load()` writes the configuration and its source before `cfg` can read them; the defaults only cover a boot that fails earlier |
 
-After triage (second run, 2026-11-27, twelve modules; `app/cli` added with the `cfg` command, REQ-LOG-006):
+After triage (twelve modules at the second run of 2026-11-27, fourteen since Day 6; the rows marked "Day 6" were measured again then):
 
 | Module | Mutants | Score at baseline | Score now | Survivors left |
 |---|---|---|---|---|

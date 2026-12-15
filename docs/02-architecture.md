@@ -6,15 +6,16 @@
 ┌──────────────────────────────────────────────────────────┐
 │ main.c        boot sequence, cooperative scheduler, WDT  │
 ├──────────────────────────────────────────────────────────┤
-│ app/          detector state machine, alarm logic,       │
+│ app/          detector state machine, alarm logic, CLI,  │
 │               HMI logic, maintenance, self-test          │  ← pure C, no AVR headers
 ├──────────────────────────────────────────────────────────┤
 │ services/     filter, calibration, diagnostics, config   │
-│               (CRC, A/B copies), event log, zero watch,  │
-│               CLI parser                                 │  ← pure C, no AVR headers
+│               (CRC, A/B copies), event log, scheduler,   │
+│               zero watch, zero calibration               │  ← pure C, no AVR headers
 ├──────────────────────────────────────────────────────────┤
 │ hal/          interfaces (.h only): adc, gpio, i2c,      │
-│               eeprom, timer, uart, wdt, reset_cause      │
+│               eeprom, timer, uart, wdt, reset_cause,     │
+│               stack                                      │
 ├───────────────────────────┬──────────────────────────────┤
 │ hal/*/*_avr.c  ATmega328P │ hal/*/*_fake.c  test fakes   │
 │ register-level drivers    │ (scriptable ADC, fake EEPROM │
@@ -189,17 +190,19 @@ sample, after the fault report.
 
 ## 4. Scheduling
 
-Cooperative, time-triggered loop driven by a 1 ms Timer0/Timer2 tick:
+Cooperative, time-triggered loop driven by a 1 ms Timer2 tick. The
+tasks run in this order in each cycle (`main.c`):
 
 | Task | Period | Content |
 |---|---|---|
-| `task_sample` | 100 ms | ADC read all channels, filter, diagnostics |
-| `task_detector` | 100 ms | State machine step |
-| `task_hmi` | 50 ms | Button debounce, buzzer pattern |
-| `task_display` | 250 ms | LCD + backlight refresh |
-| `task_health` | 1 s | Stack watermark, bandgap check (at 2 s, then every 60 s; a bad value is confirmed 1 s later), overrun counter |
-| `task_cli` | 10 ms | UART command parsing (non-blocking) |
+| `TASK_SAMPLE` | 100 ms | ADC read of all channels, filter, diagnostics, state machine step, zero watch and calibration, log |
+| `TASK_HMI` | 50 ms | Button and touch: debounce, presses, calibration gesture |
+| `TASK_OUTPUT` | 25 ms | Relay output, buzzer pattern |
+| `TASK_DISPLAY` | 500 ms | LCD and backlight: only what changed is written |
+| `TASK_HEALTH` | 1 s | Stack watermark, bandgap check (at 2 s, then every 60 s; a bad value is confirmed 1 s later), start counter cleared 60 s after the warm-up (REQ-SAF-011) |
+| `TASK_CLI` | 10 ms | UART command parsing (non-blocking) |
 
+Overruns are checked at the end of every cycle, not in a task (REQ-SAF-008).
 No task may block. The watchdog is kicked once per loop, only if every task due
 in that loop has returned (REQ-SAF-005).
 

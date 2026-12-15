@@ -1,4 +1,4 @@
-# GasGuard — 5-day plan (≈ 4 h/day)
+# GasGuard — day-by-day plan (≈ 4 h/day)
 
 Each day ends with: `make check` green (gaps allowed with `--allow-gaps` until
 day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
@@ -8,7 +8,7 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [x] Makefile with targets `test coverage lint avr size trace check`
 - [x] Add Unity (git submodule or vendored in `third_party/unity`)
 - [x] `common/gg_types/gg_types.h` (`gg_status_t`, units), HAL interfaces in `hal/*.h`, host fakes
-- [x] GitHub Actions CI running `make check` on every push (green on `main` after pinning the runner to Ubuntu 22.04)
+- [x] GitHub Actions CI running `make check` on every push to `main` (green on `main` after pinning the runner to Ubuntu 22.04)
 - [x] **Learn:** compilation chain (preprocessor → compiler → linker), headers vs sources, `static`
 
 ## Day 2 — Core logic, host-tested
@@ -28,11 +28,11 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 - [ ] **Learn:** registers and bit masks, `volatile`, ISRs, atomic access (quiz on the timer and channel_select done; drivers pending)
 
 ## Day 4 — Integration and robustness
-- [x] `main.c` scheduler, watchdog kick policy, overrun + stack watermark — REQ-SAF-005..009 (stack painting and check: AVR code compiled, not yet measured on the board)
+- [x] `main.c` scheduler, watchdog kick policy, overrun + stack watermark — REQ-SAF-005..009 (stack painting and check: measured on the board on 2026-11-29; a value after an alarm is still open)
 - [x] `services/config` A/B + CRC-16, `services/eventlog` ring buffer, CLI `log` — REQ-CFG-*, REQ-LOG-* (`status` came later with REQ-LOG-005, `cfg` after v1.0 with REQ-LOG-006)
 - [x] HMI: patterns, ack/reset, functional test, maintenance mode, LCD concentration — REQ-HMI-* (FMEA F36 accepted by the author)
 - [x] Scenario tests SC-11, SC-12, SC-14, SC-16 (SC-15 in unit tests)
-- [~] Bench test with potentiometer (simulation build), then real gas sensors: real sensors done on Day 5 (lighter gas, ALARM_1/ALARM_2, latch, silence, maintenance, functional test); the simulation build was never flashed
+- [x] Bench test with potentiometer (simulation build), then real gas sensors: real sensors done on Day 5 (lighter gas, ALARM_1/ALARM_2, latch, silence, maintenance, functional test); simulation build flashed and validated on 2026-11-14 (test report)
 - [ ] **Learn:** CRC, EEPROM wear, watchdog design, why fail-safe relay
 - [~] **Remove DEV-05** (docs/04 §5): removed where `app/` or the tests call the function; kept on the prototypes that only `main.c` calls (cppcheck does not lint `main.c`)
 - [x] **Replace the TODO in `app/detector/detector.c`** (`default` branch of `step_state`) with `diag_raise()`, once the event log exists
@@ -40,7 +40,7 @@ day 5), `trace-check` skill, one `explain-module` session (30–45 min), commit.
 ## Day 5 — Evidence and presentation
 - [x] `make check` without `--allow-gaps`: 100 % traceability (45/45, strict run of `tools/trace.py`)
 - [~] `misra-review` on the whole tree: cppcheck MISRA and clang-tidy pass on every library and test file; `main.c` is outside the cppcheck scope and was reviewed by hand only
-- [~] Hardware test report `docs/test-report.md` + logic-analyzer screenshots: Day 5 board session recorded (alarms, latch, HMI, log, bandgap fix, calibration); open: relay, watchdog trip, stack value. Screenshots: none so far, no logic analyser on the bench; one can be added if a timing check needs it
+- [~] Hardware test report `docs/test-report.md` + logic-analyzer screenshots: Day 5 board session recorded (alarms, latch, HMI, log, bandgap fix, calibration); since then the watchdog (570 ms) and the stack were measured on 2026-11-29; open: relay module (none fitted), stack and display time after an alarm. Screenshots: none so far, no logic analyser on the bench; one can be added if a timing check needs it
 - [ ] README: photo, demo GIF/video, quality badges (needs the bench for the photo and demo; wiring section exists)
 - [x] Short section "How this project was built with Claude Code" (the `.claude/` setup as quality system)
 - [x] Tag `v1.0` (after the author validates Day 5): on `cc7e4f5`

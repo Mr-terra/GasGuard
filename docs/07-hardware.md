@@ -12,8 +12,8 @@ part itself.
 |---|---|---|---|---|---|---|
 | 1 | Microcontroller board | Elegoo Uno R3 (ATmega328P, 16 MHz, 32 KB flash, 2 KB SRAM, 1 KB EEPROM), optiboot bootloader | 1 | — | In use | The bootloader clears the reset flags, so the reset cause reads as unknown (FMEA F23) |
 | 2 | Connector shield | Seeed Grove Base Shield v2.1 | 1 | On the Uno | In use | Its VCC switch (3.3 V / 5 V) selects the supply of every Grove port: it is on 5 V: 5 V was measured between MQ5 - VCC and MQ5 - GND, which are fed through a Grove port |
-| 3 | Gas sensor, natural gas / LPG | Generic MQ-5 module (pins VCC, GND, DO, AO) | 1 | Port A0 (AO), see §2 | In use | Heater about 150 mA. Zero offset 111 (lowest clean-air value over 2.5 days, REQ-FUN-003) |
-| 4 | Gas sensor, combustible gas / smoke | Generic MQ-2 module (pins VCC, GND, DO, AO) | 1 | Port A1 (AO), see §2 | In use | Heater about 150 mA. Zero offset 35 (lowest clean-air value over 2.5 days, REQ-FUN-003) |
+| 3 | Gas sensor, natural gas / LPG | Generic MQ-5 module (pins VCC, GND, DO, AO) | 1 | Port A0 (AO), see §2 | In use | Heater about 150 mA. Default zero offset 111 (lowest clean-air value over 2.5 days, REQ-FUN-003); 106 stored by the calibration of 2026-12-14 |
+| 4 | Gas sensor, combustible gas / smoke | Generic MQ-2 module (pins VCC, GND, DO, AO) | 1 | Port A1 (AO), see §2 | In use | Heater about 150 mA. Default zero offset 35 (lowest clean-air value over 2.5 days, REQ-FUN-003); 30 stored by the calibration of 2026-12-14 |
 | 5 | Display | Seeed Grove LCD RGB Backlight v4.0 (16×2) | 1 | Port I2C | In use | LCD at 0x3E, backlight at 0x62 (v5.0 boards use 0x30) |
 | 6 | Push button | Seeed Grove Button v1.2 (Grove Starter Kit for Arduino), output high when pressed | 1 | Port D2 (SIG) | In use | Short press: silence; long press: ALARM_2 reset or functional test |
 | 7 | Touch sensor | Seeed Grove Touch Sensor v1.1 (same kit), 5 V when touched, 0 V otherwise | 1 | Port D3 (SIG) | In use | 3 s touch in NORMAL: MAINTENANCE |
@@ -21,7 +21,8 @@ part itself.
 | 9 | Gas simulator | Seeed Grove Rotary Angle Sensor v1.2 (same kit) | 1 | Port A2 | Bench only | Read only by the simulation build (`make avr-sim`, FMEA F41). Wired through a breadboard with a 330 Ω resistor in series on its VCC wire (red) and another on its GND wire (black); the signal wire (yellow) goes straight to A2. Each resistor sits across the centre gap of the breadboard (one leg in a–e, the other in f–j), or the strip shorts it. Without them the end stops read 5 and 1017, at the open- and short-circuit limits (5 and 1018), so the channel was left out for 60 s after each turn to the left end; with them they read 36 and 986 (bench, 2026-11-27), which the simulation build maps to 0 and 100 %LEL (`FIRMWARE_ZERO_RAW_MQ5` 36, `FIRMWARE_GAIN_Q8_MQ5` 270 in `app/firmware/firmware.h`). Other resistors need other values |
 | 9a | Resistors for the gas simulator | 330 Ω, ¼ W | 2 | Supply wires of part 9 | Bench only | Keep the potentiometer output off the ADC limits |
 | 10 | Pull-down resistors | 100 kΩ, 1/4 W | 2 | A0–GND and A1–GND, Arduino side | In use | HW-001: an unplugged cable reads 0 instead of noise |
-| Pull-down resistor | 1 MΩ, 1/4 W | 1 | A3–GND, Arduino side | In use | HW-005: an unplugged temperature sensor reads 0 |
+| 10a | Pull-down resistor | 1 MΩ, 1/4 W | 1 | A3–GND, Arduino side | In use | HW-005: an unplugged temperature sensor reads 0 |
+| 10b | Temperature sensor | Seeed Grove Temperature Sensor v1.2 (same kit) | 1 | A3 (SIG), Dupont wires | In use | Details below the table |
 | 11 | Cables | Grove to female Dupont | 2 | MQ-5, MQ-2 | In use | White wire not connected, insulated (HW-002) |
 | 12 | Breadboard and jumper wires | — | 1 | Pull-downs, MQ wiring | In use | — |
 

@@ -61,11 +61,13 @@ Mutation testing (§5) measures how well the L2 tests check the code they run.
 
 ## 4. Hardware test procedure (L4) — summary
 
-1. Flash, open UART at 38400. Check boot banner, reset cause, config CRC OK.
+1. Flash, open UART at 38400 (the firmware prints nothing by itself). Send
+   `log` and `cfg`: check the reset cause and the configuration source.
 2. Functional test (long press in NORMAL): buzzer, colours, relay click.
 3. Simulation build: turn potentiometer → check thresholds, hysteresis, latch.
-4. Unplug each sensor cable → raw value ≈ 0 on UART (`status`), channel fault
-   on display and log (verifies HW-001). Check with a multimeter that the white
+4. Unplug each sensor cable → raw value ≈ 0 on UART (`status`) and a
+   `CHANNEL` entry in the log (verifies HW-001); the display does not show a
+   single channel fault. Check with a multimeter that the white
    Grove wires are not connected (HW-002).
 5. Unplug both → FAULT, relay released (measure with multimeter / LED).
 6. Real gas: briefly release butane from an **unlit** lighter near the sensor,
@@ -91,7 +93,7 @@ test fail is **killed**; one that **survives** is a change no test notices.
 
 - Tool: [Mull](https://github.com/mull-project/mull) 0.34.2 for LLVM 14 (the
   clang of Ubuntu 22.04), with all its mutators (`cxx_all`).
-- Command: `make mutation` (the twelve host-tested modules of
+- Command: `make mutation` (the fourteen host-tested modules of
   `tools/mutation.sh`, `app/firmware` and `app/cli` included), or
   `make mutation MODULES=app/detector`. It runs in WSL, outside `make check`
   (about 7 minutes), and writes `build/mutation/summary.txt` and one
@@ -128,6 +130,6 @@ test fail is **killed**; one that **survives** is a change no test notices.
   and the end-of-day review lists the score of each module changed. Not in the
   CI, by decision of the author: mutation testing measures the tests, and its
   result changes only when a module or its tests change. Once a test kills a
-  mutant, it stays in `make test`, which the CI runs on every push, so a
+  mutant, it stays in `make test`, which the CI runs on every push to `main`, so a
   regression is still caught there. Running Mull on unchanged code in the CI
   would cost about 7 minutes for the same result.

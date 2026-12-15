@@ -7,16 +7,15 @@ yet run are listed as open, so nothing is reported as passed by default.
 ## Open steps for the next bench session (Day 5 and after)
 
 No result is recorded for these steps yet. The steps confirmed on the board
-(button, touch, LCD, `log`, second sensor, stuck channel, bandgap, ALARM_2
-buzzer rate) are in the sessions below and have left this list. Each one needs the board, the
+(button, touch, LCD, `log`, second sensor, stuck channel, bandgap check, the three
+buzzer patterns) are in the sessions below and have left this list. Each one needs the board, the
 multimeter or the serial monitor (tools in
 [`07-hardware.md`](07-hardware.md)).
 
 | Step | What to check | Requirement |
 |---|---|---|
-| Stack watermark | Bench image: last number of the `BENCH` line **after an alarm** (boot, one minute, `log` dump, MAINTENANCE, functional test, FAULT 3 and one hour done in session B: 1057 to 1058 bytes); must stay above 64 bytes. The bench image has 120 more bytes of static RAM (851 against 731), so the product image has at least about 120 bytes more free stack than the value read (the bench calls also use some stack) | REQ-SAF-009 |
-| Buzzer patterns | 4 Hz in ALARM_2 and one beep every 5 s in FAULT were heard on Day 5, 1 Hz in ALARM_1 on 2026-11-27: all three confirmed | REQ-HMI-003 |
-| Bandgap | Raw value of the bandgap against AVcc (expected near 0xED at 4.75 V) | REQ-SAF-004 |
+| Stack watermark | Bench image: last number of the `BENCH` line **after an alarm** (boot, one minute, `log` dump, MAINTENANCE, functional test, FAULT 3 and one hour done in session B: 1057 to 1058 bytes); must stay above 64 bytes. These values date from before Day 6, which added 188 bytes of static RAM: expect about 870 bytes now. The bench image has 118 more bytes of static RAM (1037 against 919), so the product image has at least about 118 bytes more free stack than the value read (the bench calls also use some stack) | REQ-SAF-009 |
+| Bandgap raw value | The check itself passed; still open: raw value of the bandgap against AVcc (expected near 0xED at 4.75 V) | REQ-SAF-004 |
 | Display time | Bench image: third number of the `BENCH` line **after an alarm** (FAULT, MAINTENANCE and the functional test done in session B: 5 to 6 ms); must stay well under 100 ms. The second number is the longest whole cycle | REQ-SAF-008 |
 | Brown-out at 4.3 V | Version 2, once an ISP programmer is available (HW-006): write only `efuse = 0xFC` (read the three fuses first), then `#b` in the bench image must read `BENCH EFUSE 252 4300`; a start on USB alone must not reach the display | HW-006, FMEA F13 |
 | Relay pull-down | Only once a relay module is fitted (none on the bench): relay state at reset, with and without the proposed 10 kΩ pull-down | REQ-SAF-001, FMEA F21 |
@@ -310,7 +309,7 @@ with the I²C STOP fix from `day-3-fix-i2c-stop` (`2d0d056`).
 | A1 to GND with the 100 kΩ pull-down, no sensor | 0 V |
 | A0 with the MQ5 AO wire removed | 0 V |
 | A0 with the MQ5 AO wire connected | Responds. Still drifting during the preheat: 1.41 V at 13:57 the first day, 0.63 V at 18:00, 0.71 V at 23:09 (night), 0.56 V at 11:08 and 12:10 next day, 0.52 to 0.55 V from 15:26 to 16:38. Temperature recorded from 11:08 the next day: 17.3 to 20.4 °C. Earlier readings were at about 20 °C (estimate, not recorded) |
-| MQ5 baseline (provisional) | **Provisional, not validated**: 0.56 V (about 115 on the ADC), at 20 °C, after about 17 h of preheat. After about 27 h the board itself read about 122 (12.2 %LEL with no offset) for 0.56 V on the meter, about 10 LSB more than 0.56 V / 5.15 V × 1023 = 111. Cause not found (meter accuracy, or AVcc lower than the 5V pin under load); the offset is taken from the board reading, which is what the firmware uses. Offset set to 113 on the MQ-5 (`FIRMWARE_ZERO_RAW_MQ5`, Day 5, approved by the author), the low end of the drift; MQ-2 offset stays 0 (0.44 V, still in preheat). Confirm both after 48 h of continuous power (FMEA F45). Done on 2026-11-17: MQ-5 111, MQ-2 35 (section "temperature coefficient and buffer", row "Zero offsets") | REQ-FUN-003 |
+| MQ5 baseline (provisional) | **Provisional, not validated**: 0.56 V (about 115 on the ADC), at 20 °C, after about 17 h of preheat. After about 27 h the board itself read about 122 (12.2 %LEL with no offset) for 0.56 V on the meter, about 10 LSB more than 0.56 V / 5.15 V × 1023 = 111. Cause not found (meter accuracy, or AVcc lower than the 5V pin under load); the offset is taken from the board reading, which is what the firmware uses. Offset set to 113 on the MQ-5 (`FIRMWARE_ZERO_RAW_MQ5`, Day 5, approved by the author), the low end of the drift; MQ-2 offset stays 0 (0.44 V, still in preheat). Confirm both after 48 h of continuous power (FMEA F45). Done on 2026-11-17: MQ-5 111, MQ-2 35 (section "temperature coefficient and buffer", row "Zero offsets") (REQ-FUN-003) |
 
 ### I²C bus (REQ-HMI-001, REQ-HMI-002)
 

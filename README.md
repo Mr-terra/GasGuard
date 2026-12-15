@@ -39,14 +39,14 @@ task timing, stack usage and EEPROM integrity.
 This project shows how I approach safety-related embedded software. The
 process is the point:
 
-1. **Requirements first.** 45 numbered requirements (`REQ-…`) define the
+1. **Requirements first.** 56 numbered requirements (`REQ-…`) define the
    behaviour before any code is written.
-2. **Failure analysis.** A documented FMEA lists 20 failure modes, each with a
+2. **Failure analysis.** A documented FMEA lists 58 failure modes, each with a
    mitigation and a residual risk.
 3. **Constrained coding.** A MISRA C:2012 subset with 20 project rules, enforced
    by compilers and static analysers.
-4. **Tests before code.** Host-based unit tests run in CI on every push;
-   scripted scenario tests (SC-01 to SC-10, SC-13) run the whole chain on the PC.
+4. **Tests before code.** Host-based unit tests run in CI on every push to `main`;
+   scripted scenario tests (SC-01 to SC-14 and SC-16) run the whole chain on the PC.
 5. **Traceability.** Every requirement is linked to the code that implements it
    and the tests that verify it, generated automatically.
 
@@ -92,14 +92,14 @@ lets the application logic run unchanged on a PC (ADR-3).
 ┌──────────────────────────────────────────────────────────────┐
 │ main.c        boot sequence, cooperative scheduler, watchdog │
 ├──────────────────────────────────────────────────────────────┤
-│ app/          detector state machine, alarm logic, HMI,      │  no <avr/...>
+│ app/          detector state machine, alarm logic, HMI, CLI, │  no <avr/...>
 │               maintenance, self-test                         │  pure C
 ├──────────────────────────────────────────────────────────────┤
-│ services/     filter, calibration, diagnostics, config,      │  no <avr/...>
-│               event log, zero watch, CLI parser              │  pure C
+│ services/     scheduler, filter, calibration, diagnostics,   │  no <avr/...>
+│               config, event log, zero watch, zero calibration│  pure C
 ├──────────────────────────────────────────────────────────────┤
 │ hal/          interfaces (.h only): adc, gpio, i2c, eeprom,  │
-│               timer, uart, wdt, reset cause                  │
+│               timer, uart, wdt, reset cause, stack           │
 ├──────────────────────────────┬───────────────────────────────┤
 │ hal/*/*_avr.c  ATmega328P    │ hal/*/*_fake.c  PC fakes      │
 │ register-level drivers       │ scriptable ADC, EEPROM in RAM,│
@@ -120,6 +120,12 @@ Design decisions are recorded as ADRs in
 | ADR-4 | Normally-energised relay | Power loss or a crash ends on the alarm side |
 | ADR-5 | Maximum of the valid channels | Never under-reports |
 | ADR-6 | Fixed-point arithmetic, `int16_t` in 0.1 %LEL | No floating point on AVR: smaller and deterministic |
+| ADR-7 | Relay energised only in WARMUP, NORMAL and MAINTENANCE | It drops in ALARM_1 too: an early warning beats a missed one |
+| ADR-8 | FAULT latched until a restart, except when its only cause is stuck sensors | A real fault needs an operator; calm air does not |
+| ADR-9 | Stuck channels do not cancel a calibration | MQ sensors stay frozen in clean calm air, the case being measured |
+| ADR-10 | Span compiled in, only the zero offsets are calibrated | No reference gas on the bench |
+| ADR-11 | Zero offsets stored in the A/B configuration copies; log of 110 entries | The 1 KB EEPROM is full |
+| ADR-12 | The zero watch counts stuck channels, never the warm-up | A frozen value in clean air is the value to compare with the zero |
 
 ## Detector behaviour
 
@@ -341,7 +347,7 @@ The MQ modules are wired by colour through a Grove-to-Dupont cable:
 - Power: each MQ heater draws about 150 mA. Do not connect more than two MQ
   modules to the board's 5 V supply.
 
-Full rationale and hardware requirements HW-001 to HW-003 and HW-005 are in
+Full rationale and hardware requirements (HW-001 to HW-003, HW-005 and HW-006) are in
 [`docs/02-architecture.md`](docs/02-architecture.md#21-gas-sensor-wiring-generic-mq-modules-vcc--gnd--do--ao).
 
 ## Getting started
@@ -374,7 +380,7 @@ mkdir -p ~/.local/opt/mull-14 && dpkg-deb -x Mull-14-0.34.2-LLVM-14.0.0-ubuntu-a
 
 ```bash
 cd /mnt/c/path/to/GasGuard   # the repository, seen from WSL
-make check                   # runs every gate listed below, and builds the three board images
+make check                   # runs every gate listed below, and builds the four board images
 ```
 
 Individual targets:
@@ -389,8 +395,8 @@ Individual targets:
 | `make avr-recal` | RECAL bench image `build/avr-recal/gasguard_recal.hex`: default MQ-5 zero 135 raw instead of 111, so `ZERO_LOW` and `NORMAL RECAL` show after 1 h of clean air while no configuration is stored; a calibration in it is refused if the MQ-5 goes under 105 raw, so calibrate in the product image (bench only, FMEA F49) |
 | `make avr-bench` | Bench image `build/avr-bench/gasguard_bench.hex`: timing and stack statistics on the UART, faults injected on command (bench only, FMEA F49) |
 | `make size` | Checks flash and RAM against the budget of REQ-NFR-005 |
-| `make trace` | Regenerates `docs/traceability.md`; `--allow-gaps` until Day 5 |
-| `make mutation` | Mutation testing with Mull on the twelve host-tested modules, `app/firmware` and `app/cli` included (`MODULES=app/detector` for one; about 7 min); not part of `make check`, results in `docs/mutation-report.md` |
+| `make trace` | Regenerates `docs/traceability.md`; fails on a requirement without code or test |
+| `make mutation` | Mutation testing with Mull on the fourteen host-tested modules, `app/firmware` and `app/cli` included (`MODULES=app/detector` for one; about 7 min); not part of `make check`, results in `docs/mutation-report.md` |
 | `make clean` | Removes `build/` |
 
 ### Flash the board
@@ -404,7 +410,7 @@ tools\flash.ps1 -Port COM3
 The firmware prints nothing by itself on the serial port: send `log` (event
 log) or `status` (state and raw inputs) at 38400 baud, with a newline.
 
-Two helper scripts, both run from Windows in the project folder:
+Three helper scripts, all run from Windows in the project folder:
 
 ```powershell
 tools\monitor.ps1 -Port COM3              # read the serial log (Ctrl+C to stop)
@@ -472,9 +478,12 @@ Verification follows four levels, defined in
 | L3 Scenario | CI (PC) | Full detector driven by scripted ADC sequences, time-stepped | Unity, `hal/*/*_fake.c` |
 | L4 Hardware | Bench | Real board, potentiometer, then butane from an unlit lighter | Manual, multimeter, event log |
 
-Scenario tests SC-01 to SC-10 and SC-13 are implemented (Day 2), with two deviations: SC-01 starts in WARMUP (INIT and SELF_TEST are the boot sequence, tested through `firmware_boot()` in the firmware tests), and SC-15 is unit-tested only. SC-11, SC-12, SC-14 and SC-16 are implemented on Day 4 (`tests/scenarios/test_scenarios_day4.c`). They cover boot, alarms,
-latching, sensor faults, configuration recovery, maintenance timeout, bandgap
-failure and task overruns.
+Scenario tests SC-01 to SC-14 and SC-16 are in `tests/scenarios/`, except
+SC-10b, tested with the firmware tests. SC-01 starts in WARMUP: INIT and
+SELF_TEST are the boot sequence, tested through `firmware_boot()`. SC-15
+(bandgap) is unit-tested only, and SC-17 (zero calibration) runs in the firmware
+tests. They cover boot, alarms, latching, sensor faults, configuration recovery,
+maintenance timeout, bandgap failure, task overruns and the zero calibration.
 
 ### Gates
 
@@ -483,10 +492,10 @@ failure and task overruns.
 | Compiler | REQ-NFR-003 | Zero warnings with `-Wall -Wextra -Werror` and the extra flags of the standard |
 | Static analysis | Coding standard §6 | Zero findings outside the register of deviations |
 | Unit test coverage | REQ-NFR-004 | At least 90 % of lines in `app/` and `services/`; `make coverage` fails below |
-| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: about 15.4 KB, 60 % of the budget) |
-| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 731 B of 1228 B); the stack is watched at run time (REQ-SAF-009) |
-| Traceability | `trace.py` | Every requirement has code and a test (enforced on Day 5) |
-| Mutation score | `make mutation` | Run locally on each module whose code changes, before the commit; every survivor is triaged. Not in the CI (the tests that kill the mutants run there). Now 91 % over 1548 mutants of twelve modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
+| Flash | REQ-NFR-005 | At most 80 % of 32 KB, measured on the firmware image (`make size`: 20 368 B of 26 214 B, 78 % of the budget) |
+| RAM | REQ-NFR-005 | At most 60 % of 2 KB, static data only (`make size`: 919 B of 1228 B, 75 % of the budget); the stack is watched at run time (REQ-SAF-009) |
+| Traceability | `trace.py` | Every requirement has code and a test (enforced since Day 5) |
+| Mutation score | `make mutation` | Run locally on each module whose code changes, before the commit; every survivor is triaged. Not in the CI (the tests that kill the mutants run there). Now 92 % over 2012 mutants of fourteen modules after triage (87 % over 831 at the baseline of 2026-11-27); every survivor left is equivalent, or accepted with its reason ([`docs/mutation-report.md`](docs/mutation-report.md)) |
 
 Accepted deviations from the coding standard are listed in
 [`docs/04-coding-standard.md`](docs/04-coding-standard.md#5-deviations-register).
@@ -530,7 +539,7 @@ Accepted deviations from the coding standard are listed in
   AL2 (REQ-ALM-007).
 - Bandgap measured 2 s after the start and confirmed 1 s later (REQ-SAF-004).
 - Simulation potentiometer reading 0 to 100 %LEL between its end stops.
-- Mutation testing with Mull on twelve modules, every survivor triaged.
+- Mutation testing with Mull (twelve modules then, fourteen since Day 6), every survivor triaged.
 - `cfg` command: the configuration in use, with the zero offsets since Day 6, and its source, read only (REQ-LOG-006).
 
 **Day 6 (done, calibrated on the board on 2026-12-14)**: zero offsets stored in the
@@ -569,7 +578,8 @@ configuration (ADR-11), a `RECAL` warning when they are out of date
 - **No relay module is fitted.** The firmware drives the relay output (D5) as
   specified; on the bench only its pin level can be checked.
 - **Not yet checked on the board:** the stack watermark and the display time
-  after an alarm, and the D5 level at reset and during the functional test.
+  after an alarm, the D5 level during the functional test, and a calibration
+  that is refused, times out or fails to store (host tests only).
   The watchdog timeout was measured at 570 ms (bench, 2026-11-29).
   The open steps are listed in
   [`docs/test-report.md`](docs/test-report.md).
@@ -604,7 +614,7 @@ configuration (ADR-11), a `RECAL` warning when they are out of date
   the configuration; their defaults are bench values (MQ-5 111, MQ-2 35, lowest
   clean air over 2.5 days, FMEA F45). This is a choice tied to the bench: a
   product calibrates its span with a certified reference gas.
-- **Decisions tied to the bench hardware** are listed as ADR-9 to ADR-11 in
+- **Decisions tied to the bench hardware** are listed as ADR-9 to ADR-12 in
   [`docs/02-architecture.md`](docs/02-architecture.md): they are re-evaluated
   if the sensors or the MCU change.
 - **Relay pull-down at reset** (FMEA F21) is proposed in docs/02, not yet fitted.
@@ -627,11 +637,11 @@ configuration (ADR-11), a `RECAL` warning when they are out of date
 
 ## How this project was built
 
-Code was written with Claude Code, inside a quality system defined in the
-[`.claude/`](.claude) folder:
+Code was written with Claude Code, inside a quality system defined in
+[`CLAUDE.md`](CLAUDE.md) and the [`.claude/`](.claude) folder:
 
-- `CLAUDE.md` holds the project rules, the workflow for each change, and the
-  day-by-day plan the agent must follow.
+- `CLAUDE.md` holds the project rules and the workflow for each change; the
+  day-by-day plan the agent must follow is in [`PLAN.md`](PLAN.md).
 - A PostToolUse hook ([`tools/hooks/guard.py`](tools/hooks/guard.py)) rejects
   forbidden constructs (`malloc`, `goto`, `printf`, floating point in the
   application layers) on every edit.
@@ -657,18 +667,19 @@ The full description (scope, decisions, controls, limits) is in
 
 | Document | Content |
 |---|---|
-| [Requirements](docs/01-requirements.md) | 49 requirements in 7 areas: function, alarm, safety, interface, configuration, log, non-functional |
+| [Requirements](docs/01-requirements.md) | 56 requirements in 8 areas: function, alarm, safety, interface, configuration, log, calibration, non-functional |
 | [Architecture](docs/02-architecture.md) | Layers, pin mapping, wiring, state machine, scheduler, memory budget, ADRs |
 | [Safety analysis](docs/03-safety-analysis.md) | FMEA with severity, occurrence, detection and residual risk |
 | [Coding standard](docs/04-coding-standard.md) | MISRA C:2012 subset, project rules R01–R20, tooling, deviations |
-| [Verification plan](docs/05-verification-plan.md) | Four verification levels, scenarios SC-01 to SC-16, bench procedure |
+| [Verification plan](docs/05-verification-plan.md) | Four verification levels, scenarios SC-01 to SC-17, bench procedure |
 | [Traceability](docs/traceability.md) | Generated matrix, requirement → code → test |
 | [Mutation report](docs/mutation-report.md) | Mutation score per module (Mull) and the triage of each surviving mutant |
 | [Test matrix](docs/test-matrix.md) | For each requirement, its positive, negative, false-positive, false-negative and limit tests, and the open findings |
 | [Hardware](docs/07-hardware.md) | Bill of materials with models and connections, supply, tools, bench safety notes |
 | [Test report](docs/test-report.md) | Hardware bench results, one section per session, with the steps still open |
 | [AI assistance](docs/06-ai-usage.md) | How an AI coding assistant was used, why, and the controls on its output |
-| [Plan](PLAN.md) | Five-day implementation plan |
+| [Learning log](docs/learning-log.md) | Results of the learning sessions on the modules, and the concepts to review |
+| [Plan](PLAN.md) | Day-by-day implementation plan (Days 1 to 6) and version 2 |
 
 ## License
 

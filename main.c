@@ -5,9 +5,9 @@
  * This file runs the firmware; the bring-up checks are in the git history.
  *
  * Boot order matters for fail-safety (F21): the GPIO driver sets the relay low
- * before anything else. Then the reset cause, the configuration and the
- * detector are started (firmware_boot), the stack is painted (REQ-SAF-009), and
- * the watchdog is enabled.
+ * before anything else. Then the stack is painted (REQ-SAF-009), the reset cause,
+ * the configuration and the detector are started (firmware_boot), and the
+ * watchdog is enabled last.
  *
  * Each pass of the loop is one scheduler cycle. The tasks run in the order of
  * their identifiers; each is run when due and reported as serviced. The cycle
@@ -503,8 +503,9 @@ static gg_status_t cycle(uint32_t now_ms)
 /**
  * @brief Entry point. Boots, then runs the cycle forever.
  *
- * If the boot fails, the program stops without enabling the watchdog. The relay
- * stays low (set by the GPIO driver first), so a failed boot is the alarm side.
+ * If the boot fails, the program enables the watchdog and never services it, so the
+ * MCU resets and the boot is tried again. The relay stays low (set by the GPIO driver
+ * first), so a failed boot is the alarm side.
  *
  * @return Never returns.
  */
